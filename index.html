@@ -1362,6 +1362,14 @@ body.profmode .profbox{display:block}
 .profsw[aria-pressed=true]{background:#C0392B;color:#fff;border-color:#C0392B}
 .flashc{border-style:dashed}
 .profbox .pk{list-style:none;margin-left:0}
+
+/* barre de touches rapides pour écrire une réponse (téléphone / tablette) */
+#kbar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:#E8EAF2;border-top:1px solid #B9BED2;box-sizing:border-box;touch-action:manipulation}
+#kbar[hidden]{display:none}
+#kbar .kk{flex:1 1 0;min-width:0;min-height:44px;border:1px solid #9AA1BC;border-radius:10px;background:#fff;color:#1F2547;font:800 19px 'Nunito Sans',system-ui,sans-serif;padding:0;cursor:pointer}
+#kbar .kk:active{background:#D5D9EA}
+#kbar .kmode{flex:1.6 1 0;font-size:15px;background:#1F2547;color:#fff;border-color:#1F2547}
+body.kb-on{padding-bottom:64px}
 </style>
 </head>
 <body>
@@ -1423,6 +1431,294 @@ body.profmode .profbox{display:block}
   const make = (id, seed) => { const g = G[id]; if (!g) throw new Error('générateur inconnu : ' + id); return g(rng(seed)); };
 
   root.MCVG = { G, rng, make, check, parse, formOK, dmaxOf, rnd, fr, eur, pct, sg, cm, frac };
+})(typeof module !== 'undefined' ? module.exports : window);
+</script>
+<script>/* Maths · 3ème Prépa-Métiers — lecture et jugement des réponses saisies par les élèves.
+   Auteur : Tom Rougeaud · code écrit avec l’IA Claude Sonnet 5.5 (Anthropic).
+   But : accepter toute écriture juste d’une même réponse, sans jamais valider une réponse fausse.
+   - le moins s’écrit - − – — ou « moins » ; la virgule ou le point décimal ; les espaces de milliers ;
+   - fois : * × · x X ; division / fraction : / ÷ ; puissance : ^2 ² **2 ; racine : √ racine( sqrt( ; pi : π pi ;
+   - une phrase (« la réponse est 12 km ») est lue : on garde le nombre qui répond ; l’unité est vérifiée si elle est connue ;
+   - une expression avec x se compare par calcul numérique (2x+4 = 4+2x = 2(x+2)) ;
+   - un mot-réponse (oui, non, vrai, faux, un nom) ignore la casse, les accents et les petits mots.
+   Aucune évaluation par eval ou Function : un petit analyseur arithmétique maison lit les expressions. */
+(function (root) {
+  'use strict';
+
+  /* ===== 1. Unités : écriture normalisée → écritures acceptées (sans accent, en minuscules) ===== */
+  const UNITS = {
+    km: ['km', 'kilometre', 'kilometres'], m: ['m', 'metre', 'metres'], dm: ['dm', 'decimetre', 'decimetres'],
+    cm: ['cm', 'centimetre', 'centimetres'], mm: ['mm', 'millimetre', 'millimetres'],
+    t: ['t', 'tonne', 'tonnes'], kg: ['kg', 'kilo', 'kilos', 'kilogramme', 'kilogrammes'], g: ['g', 'gramme', 'grammes'],
+    l: ['l', 'litre', 'litres'], dl: ['dl', 'decilitre', 'decilitres'], cl: ['cl', 'centilitre', 'centilitres'], ml: ['ml', 'millilitre', 'millilitres'],
+    '€': ['€', 'eur', 'euro', 'euros'], '%': ['%', 'pourcent', 'pourcents', 'pourcentage'],
+    h: ['h', 'heure', 'heures'], min: ['min', 'mn', 'minute', 'minutes'], s: ['s', 'sec', 'seconde', 'secondes'],
+    km2: ['km²', 'km2'], m2: ['m²', 'm2'], cm2: ['cm²', 'cm2'], mm2: ['mm²', 'mm2'],
+    m3: ['m³', 'm3'], dm3: ['dm³', 'dm3'], cm3: ['cm³', 'cm3'],
+    'km/h': ['km/h', 'kmh', 'km.h-1', 'kmh-1'], 'm/s': ['m/s', 'ms-1', 'm.s-1'],
+    '°': ['°', 'degre', 'degres'], ans: ['an', 'ans'], mois: ['mois'], jours: ['jour', 'jours'], pers: ['personne', 'personnes']
+  };
+  const UNIT_OF = {}; Object.keys(UNITS).forEach(k => UNITS[k].forEach(w => { UNIT_OF[w] = k; }));
+
+  /* ===== 2. Outils de texte ===== */
+  /* minuscules, sans accent (les symboles ° € % ² ³ √ π × ÷ restent), apostrophes simplifiées */
+  const fold = s => String(s == null ? '' : s).replace(/<[^>]*>/g, ' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘`´]/g, "'");
+  const stripTags = s => String(s == null ? '' : s).replace(/<[^>]*>/g, ' ');
+  /* unité d’un mot isolé (ou null) */
+  const unitOf = w => { w = fold(w).replace(/[.,;:!?]+$/g, ''); return Object.prototype.hasOwnProperty.call(UNIT_OF, w) ? UNIT_OF[w] : null; };
+
+  /* préparation d’une écriture mathématique : une seule forme pour chaque idée */
+  function prep(s) {
+    let t = fold(s);
+    t = t.replace(/([a-z])[′'](?=\s*\(|\s*=|\s*$)/g, '$1w')                     // f′(x), C′(q) : la dérivée est lue comme une lettre de plus
+    t = t.replace(/[−–—‒﹣－]/g, '-')                                  // tous les moins
+      .replace(/\bmoins\s*(?=[\d(√])/g, '-').replace(/\bplus\s*(?=[\d(√])/g, '+')
+      .replace(/[×·∙⋅✕✖]/g, '*').replace(/\*\*/g, '^').replace(/÷/g, '/')
+      .replace(/⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (m, d) => '^-' + d.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)))
+      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, d => '^' + d.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)))
+      .replace(/racine\s*(carree)?\s*(de)?\s*/g, '√').replace(/sqrt\s*/g, '√')
+      .replace(/(\d),(?=\d)/g, '$1.')                              // virgule décimale
+      .replace(/(\d)[\s  ](?=\d{3}(?!\d))/g, '$1')                       // espace de milliers
+      .replace(/ | /g, ' ');
+    return t;
+  }
+
+  /* ===== 3. Analyseur arithmétique (sans eval) =====
+     Gère + - * / ^ ( ) √ π, la multiplication implicite (2x, 2(x+1), 3√2) et des variables lettre par lettre. */
+  function tokenize(str, vars) {
+    const out = []; let i = 0; const s = str;
+    const hasX = vars && Object.prototype.hasOwnProperty.call(vars, 'x');
+    while (i < s.length) {
+      const c = s[i];
+      if (c === ' ') { i++; continue; }
+      if (/[0-9.]/.test(c)) { let j = i; while (j < s.length && /[0-9.]/.test(s[j])) j++; const lit = s.slice(i, j); if ((lit.match(/\./g) || []).length > 1 || lit === '.') return null; out.push({ t: 'n', v: parseFloat(lit), lit: true }); i = j; continue; }
+      if ('+-*/^()'.includes(c)) { out.push({ t: c }); i++; continue; }
+      if (c === '√') { out.push({ t: 'sqrt' }); i++; continue; }
+      if (c === 'π') { out.push({ t: 'n', v: Math.PI }); i++; continue; }
+      if (s.startsWith('pi', i) && !/[a-z]/.test(s[i + 2] || '')) { out.push({ t: 'n', v: Math.PI }); i += 2; continue; }
+      if (/[a-z]/.test(c)) {
+        /* x : variable si l’expression en a une, sinon signe « fois » entre deux nombres */
+        if (c === 'x' && !hasX) {
+          const prev = out[out.length - 1], rest = s.slice(i + 1).trimStart();
+          if (prev && (prev.t === 'n' || prev.t === ')') && /^[0-9.(√π]/.test(rest)) { out.push({ t: '*' }); i++; continue; }
+          return null;
+        }
+        if (vars && Object.prototype.hasOwnProperty.call(vars, c)) { out.push({ t: 'n', v: vars[c], isVar: true }); i++; continue; }
+        return null;
+      }
+      return null;
+    }
+    return out;
+  }
+  function evalExpr(str, vars) {
+    const tk = tokenize(prep(str), vars || {}); if (!tk || !tk.length) return NaN;
+    let p = 0; const peek = () => tk[p] && tk[p].t;
+    const startsAtom = () => { const t = peek(); return t === 'n' || t === '(' || t === 'sqrt'; };
+    let bad = false;
+    function expr() { let v = term(); while (peek() === '+' || peek() === '-') { const o = tk[p++].t; const r = term(); v = o === '+' ? v + r : v - r; } return v; }
+    function term() { let v = unary(); for (;;) { const t = peek(); if (t === '*' || t === '/') { p++; const r = unary(); v = t === '*' ? v * r : v / r; } else if (startsAtom() && !(tk[p - 1].lit && tk[p].lit)) { v = v * unary(); } else break; } return v; }
+    function unary() { const t = peek(); if (t === '-') { p++; return -unary(); } if (t === '+') { p++; return unary(); } return power(); }
+    function power() { const b = atom(); if (peek() === '^') { p++; const e = unary(); return Math.pow(b, e); } return b; }
+    function atom() {
+      const t = tk[p]; if (!t) { bad = true; return NaN; }
+      if (t.t === 'n') { p++; return t.v; }
+      if (t.t === '(') { p++; const v = expr(); if (peek() !== ')') { bad = true; return NaN; } p++; return v; }
+      if (t.t === 'sqrt') { p++; const a = atom(); return Math.sqrt(a); }
+      bad = true; return NaN;
+    }
+    const v = expr(); if (bad || p !== tk.length || !Number.isFinite(v)) return NaN; return v;
+  }
+
+  /* ===== 4. Lecture d’un nombre dans une écriture libre =====
+     Renvoie { v, unit } pour une écriture « propre » (12 ; −3,5 ; 3/4 ; 2×6 ; 12 km), sinon null. */
+  function readPure(str) {
+    let t = prep(str).trim();
+    t = t.replace(/^[^\d(√π+\-.]*?(?==|\d|\(|√|π|\+|-|\.)/, '');            // « résultat : » avant le calcul
+    if (t.includes('=')) t = t.split('=').filter(z => z.trim() !== '').pop() || '';   // 4×3 = 12 → 12
+    t = t.replace(/[\s.;!]+$/g, '').trim();
+    let unit = null;
+    const m = /^(.*?[\d)π])\s*([a-z°€%]+(?:\/[a-z]+)?(?:\.[a-z]+-?\d)?)$/.exec(t);   // unité collée ou séparée
+    if (m && unitOf(m[2]) && !/^x$/.test(m[2])) { unit = unitOf(m[2]); t = m[1]; }
+    const v = evalExpr(t, {});
+    return Number.isFinite(v) ? { v, unit } : null;
+  }
+
+  /* tous les nombres d’une phrase : [{ v, unit, i }] (i = rang du mot) */
+  function candidates(str, hint) {
+    /* 1.200 = 1 200 seulement si l’attendu dépasse 1000 et que le point n’est pas une décimale (pas de « 1 477.811 ») */
+    let s = prep(Number.isFinite(hint) && Math.abs(hint) >= 1000 ? String(str).replace(/(?<![\d\s.,])\d{1,3}(?:\.\d{3})+(?![\d.,])/g, z => z.replace(/\./g, '')) : str);
+    const whole = readPure(s); if (whole) return [{ v: whole.v, unit: whole.unit, i: 0 }];
+    s = s.replace(/(\d)(?=[a-z°€%])/g, '$1 ');                                // 12km → 12 km ; 12% → 12 %
+    const raw = s.split(/\s+/).filter(Boolean), res = []; let cur = [], idx = 0;
+    const isNum = w => /^[-+]?[(√π]*[\d.π][\d.]*\)*(\^-?\d+)?\)*$/.test(w);
+    const mathy = w => /^[-+]?[\d.(√π][\d.+\-*\/^()√π=]*$/.test(w) || /^[-+*\/^x=]$/.test(w);
+    const flush = k => {
+      if (!cur.length) return; let span = cur.join(' ').replace(/^[^\d(√π-]+|[^\d)π]+$/g, '');
+      const unitW = raw[k] ? unitOf(raw[k]) : null;
+      if (/\d|π/.test(span)) { if (span.includes('=')) span = span.split('=').filter(z => z.trim()).pop() || ''; const v = evalExpr(span, {}); if (Number.isFinite(v)) res.push({ v, unit: unitW, i: idx++ }); }
+      cur = [];
+    };
+    for (let k = 0; k < raw.length; k++) {
+      const punct = /[;,:!?]+$/.test(raw[k]), w = raw[k].replace(/[;,:!?]+$/, '');
+      if (mathy(w)) {
+        const last = cur[cur.length - 1];
+        if (last && isNum(last) && isNum(w) && !/^[-+]/.test(w.slice(0, 1)) ) flush(k);        // deux nombres de suite = deux réponses
+        else if (last && isNum(last) && isNum(w)) flush(k);
+        cur.push(w); if (punct) flush(k + 1);
+      } else flush(k);
+    }
+    flush(raw.length);
+    return res;
+  }
+
+  /* nombre de décimales d’une écriture (zéros inutiles ignorés) : « 8,50 » → 1 ; « 8,54 » → 2 */
+  function decimalsOf(str) {
+    const m = /(\d)[.,](\d+)(?!\d)/.exec(prep(str).replace(/\s/g, ''));
+    return m ? m[2].replace(/0+$/, '').length : 0;
+  }
+
+  /* unité attendue d’après un texte (« 12,5 cm », « en km », « (€) ») ; null si inconnue */
+  function unitFromText(txt) {
+    const t = fold(stripTags(txt)).replace(/[()]/g, ' ');
+    let m = /\ben\s+(?:\w+\s+)?(km\/h|m\/s|km²|m²|cm²|m³|cm³|km2|m2|cm2|m3|cm3|kilometres?|metres?|centimetres?|millimetres?|kilos?|kilogrammes?|grammes?|litres?|centilitres?|millilitres?|euros?|heures?|minutes?|secondes?|degres?|pourcent|km|cm|mm|kg|ml|cl|dl|min|h|m|g|l|s|€|%|°)(?![a-z])/.exec(t);
+    if (m) return unitOf(m[1]);
+    m = /[\d\s]([a-z°€%]+(?:\/[a-z]+)?)\s*[.?!:]*\s*$/.exec(t);
+    return m ? unitOf(m[1]) : null;
+  }
+
+  /* ===== 5. Jugement d’une réponse numérique =====
+     it = { v, tol, u? (unité attendue), err? : [{ v, m }] } ; renvoie { ok, empty?, unitBad?, round?, msg?, got? } */
+  const roundDigits = tol => { if (!(tol > 1e-6)) return null; const d = -Math.log10(2 * (tol - 1e-9)); return Math.abs(d - Math.round(d)) < 1e-6 && d >= 0 && d <= 6 ? Math.round(d) : null; };
+  /* réponse attendue « algébrique » : lettres isolées (x, f, n…) et aucun vrai mot */
+  const isAlg = E => { const nu = prep(stripTags(E)).replace(/√/g, ''); return !/[a-z]{3,}/.test(nu) && /(^|[^a-z])[a-z]([^a-z]|$)/.test(nu); };
+  function judgeNum(it, s, ctx) {
+    const raw = String(s == null ? '' : s); if (raw.trim() === '') return { ok: false, empty: true };
+    if (it.a != null && needsText(it.a) && isAlg(it.a) && exprMatch(it.a, raw)) return { ok: true };       // réponse écrite « 5x » acceptée
+    if (/\dx(?![\d(])|[+\-*\/^]\s*x\b|\bx\s*[+\-^]/.test(prep(raw))) return { ok: false };   // une expression en x n’est pas un nombre
+    const cands = candidates(raw, it.v); if (!cands.length) return { ok: false };
+    const tol = it.tol == null ? 1e-6 : it.tol, wantU = (ctx && ctx.unit) || it.u || (it.a != null ? unitFromText(it.a) : null) || null;
+    const near = c => Math.abs(c.v - it.v) <= tol;
+    let c;
+    if (cands.length === 1) c = cands[0];
+    else c = cands.find(z => wantU && z.unit === wantU && near(z)) || cands[cands.length - 1];   // sinon : le dernier nombre de la phrase
+    const got = c.v;
+    if (!near(c)) {
+      const e = (it.err || []).find(e => Math.abs(got - e.v) <= Math.max(tol, 1e-6));
+      return { ok: false, got, msg: e ? e.m : null };
+    }
+    if (c.unit && wantU && c.unit !== wantU) return { ok: false, got, unitBad: true, msg: 'Le nombre est bon, mais vérifie l’unité de ta réponse.' };
+    const d = roundDigits(tol);      // la valeur attendue est déjà arrondie : un nombre plus long (8,54 pour 8,5) n’est pas un arrondi
+    if (d != null && d <= 4 && Math.abs(it.v - Math.round(it.v * Math.pow(10, d)) / Math.pow(10, d)) < 1e-9) { const typed = decimalsOf(raw); if (typed > d && Math.abs(got - it.v) > 1e-9) return { ok: false, got, round: true, msg: 'Arrondis ta réponse comme demandé dans la question.' }; }
+    return { ok: true, got };
+  }
+
+  /* ===== 6. Expressions avec une lettre (2x+4 = 4+2x = 2(x+2)) ===== */
+  const PTS = [2, 5, -3, 0.5, 7, 1.5, -1.25];
+  const lettersIn = s => { const set = new Set(); const t = prep(s).replace(/racine|sqrt|pi/g, ''); (t.match(/[a-z]/g) || []).forEach(c => set.add(c)); return [...set]; };
+  const sameFn = (A, B, vars) => PTS.every(p => { const env = {}; vars.forEach((v, i) => { env[v] = p + i * 0.37; }); const a = evalExpr(A, env), b = evalExpr(B, env); return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 1e-7 * Math.max(1, Math.abs(a)); });
+  function exprMatch(expected, typed) {
+    const E = stripTags(expected).replace(/[\s.;!]+$/, ''), T = stripTags(typed).replace(/[\s.;!]+$/, '');
+    if (T.trim() === '') return false;
+    const vars = lettersIn(E);
+    /* solution du type « x = 5 » : on accepte x = 5, 5 = x, ou seulement 5 */
+    const sol = /^\s*([a-z])\s*=\s*(.+)$/i.exec(prep(E));
+    if (sol) {
+      const val = evalExpr(sol[2], {}); if (!Number.isFinite(val)) return false;
+      const tt = prep(T).trim(); const m1 = new RegExp('^' + sol[1] + '\\s*=\\s*(.+)$').exec(tt), m2 = new RegExp('^(.+?)\\s*=\\s*' + sol[1] + '$').exec(tt);
+      const got = m1 ? evalExpr(m1[1], {}) : m2 ? evalExpr(m2[1], {}) : tt.includes('=') ? NaN : evalExpr(tt, {});
+      return Number.isFinite(got) && Math.abs(got - val) < 1e-9;
+    }
+    if (prep(E).includes('=') || prep(T).includes('=')) {                    // équation : mêmes solutions si (G − D) est proportionnel
+      const sp = z => { const q = prep(z).split('='); return q.length === 2 ? q : null; }, a = sp(E), b = sp(T); if (!a || !b) return false;
+      const f = (q, env) => evalExpr(q[0], env) - evalExpr(q[1], env);
+      const rs = PTS.map(p => { const env = {}; vars.forEach((v, i) => { env[v] = p + i * 0.37; }); return [f(a, env), f(b, env)]; });
+      if (rs.some(r => !Number.isFinite(r[0]) || !Number.isFinite(r[1]))) return false;
+      const k = rs.find(r => Math.abs(r[0]) > 1e-9); if (!k || Math.abs(k[1]) < 1e-9) return false; const ratio = k[1] / k[0];
+      return rs.every(r => Math.abs(r[1] - ratio * r[0]) < 1e-7 * Math.max(1, Math.abs(r[1])));
+    }
+    const tl = lettersIn(T); if (tl.some(c => !vars.includes(c))) return false;
+    return sameFn(E, T, vars);
+  }
+
+  /* ===== 7. Réponses en mots ===== */
+  const STOP = new Set(['la', 'le', 'les', 'l', 'un', 'une', 'des', 'du', 'de', 'd', 'est', 'sont', 'c', 'ce', 'cest', 'ca', 'cela', 'il', 'elle', 'on', 'donc', 'alors', 'reponse', 'vaut', 'egal', 'egale', 'environ', 'a', 'au', 'aux', 'en', 'qu', 'que']);
+  const words = s => fold(stripTags(s)).replace(/[^a-z0-9€%°\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const core = s => words(s).filter(w => !STOP.has(w));
+  const YES = ['oui', 'ouais', 'yes'], NO = ['non', 'nan', 'no', 'nop'];
+  function yesNo(expected, typed) {
+    const e = words(expected)[0]; const w = words(typed);
+    const grp = { oui: YES, non: NO, vrai: ['vrai', 'v', 'juste'], faux: ['faux', 'f', 'fausse'] }[e]; if (!grp) return null;
+    const other = Object.keys({ oui: 1, non: 1, vrai: 1, faux: 1 }).filter(k => k !== e).map(k => ({ oui: YES, non: NO, vrai: ['vrai', 'juste'], faux: ['faux', 'fausse'] }[k])).flat();
+    if (w.some(x => other.includes(x))) return false;
+    return grp.includes(w[0]) || w.some(x => grp.includes(x) && x.length > 1);
+  }
+  /* 'ok' juste ; 'cmp' à comparer avec la correction (réponse rédigée) ; 'ko' fausse */
+  function textMatch(expected, typed) {
+    const yn = yesNo(expected, typed); if (yn !== null) return yn ? 'ok' : 'ko';
+    const a = core(expected), b = core(typed); if (!b.length) return 'ko';
+    if (a.join(' ') === b.join(' ')) return 'ok';
+    if (a.length && a.every(w => b.includes(w)) && b.length <= a.length + 4) return 'ok';
+    const na = words(expected).join(''), nb = words(typed).join(''); if (na && na === nb) return 'ok';
+    return 'cmp';
+  }
+
+  /* ===== 8. Jugement universel d’une réponse écrite attendue sous forme de texte ===== */
+  /* expected : texte de la correction (« 12,5 cm », « 3x + 5 », « oui », « un losange ») ; typed : saisie de l’élève ; opts : { unit, text (consigne) } */
+  function judgeText(expected, typed, opts) {
+    const E = stripTags(expected).trim(), T = String(typed == null ? '' : typed).trim(), cons = fold((opts && opts.text) || '');
+    if (!T) return 'ko';
+    if (/^\s*=/.test(E)) {                                                // formule de tableur : =NB.SI(B2:B37;22)
+      const f = z => fold(z).replace(/[\s$]/g, '').replace(/,/g, ';').replace(/[.;]+$/, '');
+      return f(E) === f(T) ? 'ok' : 'ko';
+    }
+    if (!needsText(E)) {                                                  // réponse numérique (avec ou sans unité)
+      const pure = readPure(E);
+      if (pure) { const r = judgeNum({ v: pure.v, tol: 1e-6 + Math.abs(pure.v) * 1e-9, u: pure.unit || (opts && opts.unit) || null }, T); return r.ok ? 'ok' : 'ko'; }
+      return textMatch(E, T);
+    }
+    if (isAlg(E)) {                                                          // expression ou équation avec une lettre
+      if (exprMatch(E, T)) return (/^factorise/.test(cons) && !/\(/.test(T)) || (/^developpe/.test(cons) && /\(/.test(T)) ? 'ko' : 'ok';
+      return 'ko';
+    }
+    return textMatch(E, T);
+  }
+
+  /* ===== 8 bis. Jugement d’un exercice de « Mécanique » (nombre, plusieurs nombres, expression, mot) =====
+     it = { t (consigne), a (correction écrite), v?, tol?, vs? } ; renvoie 'ok', 'ko' ou 'cmp' */
+  function judgeItem(it, s) {
+    s = String(s == null ? '' : s).trim(); if (!s) return 'ko';
+    if (it.vs) {
+      const got = candidates(s).map(c => c.v).sort((a, b) => a - b), want = it.vs.slice().sort((a, b) => a - b), uniq = a => a.filter((v, i) => a.indexOf(v) === i), g = uniq(got), w = uniq(want);
+      return g.length === w.length && g.every((v, i) => Math.abs(v - w[i]) < 1e-6) ? 'ok' : 'ko';
+    }
+    if (it.v != null) return judgeNum({ v: it.v, tol: it.tol, u: unitFromText(it.a) }, s).ok ? 'ok' : 'ko';
+    return judgeText(it.a, s, { text: it.t });
+  }
+
+  /* ===== 9. Clavier : faut-il le clavier complet pour cette réponse ? ===== */
+  function needsText(expected) {
+    const t = fold(stripTags(expected)).replace(/km\/h|m\/s/g, '');
+    const noUnits = t.replace(/[a-z²³°€%]+/g, w => unitOf(w) ? ' ' : w);
+    return /[a-z]/.test(noUnits.replace(/racine|sqrt|pi/g, ''));
+  }
+
+  /* ===== 10. Compatibilité : remplace le lecteur de nombres de gens.js ===== */
+  function parse(s) {
+    if (s == null) return NaN;
+    const c = candidates(String(s));
+    return c.length ? c[c.length - 1].v : NaN;
+  }
+  const check = (it, s) => judgeNum(it, s).ok;
+
+  const API = { UNITS, fold, prep, evalExpr, readPure, candidates, decimalsOf, unitFromText, unitOf, judgeNum, exprMatch, textMatch, judgeText, judgeItem, needsText, parse, check, roundDigits };
+  root.MCVR = API;
+  /* gens.js garde sa fonction parse : on la remplace pour que tout le code existant en profite */
+  const G = typeof module !== 'undefined' ? require('./gens.js').MCVG : root.MCVG;
+  if (G) {
+    G.parse = parse;
+    if (!G.formOK) G.check = check;                                   // chaîne simple (3e)
+    else { const old = G.check; G.check = (it, s) => old(it, s) && !judgeNum(it, s).unitBad; }   // chaîne avec arrondi et fraction irréductible (CAP, Bac Pro) : on garde ses règles et on ajoute l’unité
+  }
 })(typeof module !== 'undefined' ? module.exports : window);
 </script>
 <script>/* Maths et MCV · 1re — repère, courbes, nuages : tracé exact (coordonnées calculées, jamais dessinées à la main).
@@ -1571,6 +1867,7 @@ body.profmode .profbox{display:block}
 (function (root) {
   'use strict';
   const MC = typeof module !== 'undefined' ? require('./gens.js').MCVG : root.MCVG;
+  const AN = typeof module !== 'undefined' ? require('./answer.js').MCVR : root.MCVR;   // lecture des réponses saisies
   const P = typeof module !== 'undefined' ? require('./g1.js').MCVP : root.MCVP;
   const { fr, rnd, rng } = MC;
   const PIE = typeof module !== 'undefined' ? require('./pie.js') : root.MCVPIE;
@@ -1605,7 +1902,7 @@ body.profmode .profbox{display:block}
   /* un exercice à trois niveaux : f(R, niv) avec niv = 0 (courant), -1 (🌱 guidé), +1 (🚀 défi) ; ids id, id + 'a', id + 'd' */
   const lv = (id, f) => { TR[id] = R => f(R, 0); TR[id + 'a'] = R => f(R, -1); TR[id + 'd'] = R => f(R, 1); };
   const Q = (titre, consigne, rows, hints, pre = '') => {
-    const items = rows.map((r, i) => { const k = L[i], d = r.d == null ? 2 : r.d; const it = r.qcm ? qcm(k, r.qcm, r.ok, r.a) : num(k, r.v, d, r.a != null ? r.a : (Number.isInteger(rnd(r.v, d)) ? fr(r.v, 0) : d === 2 ? fr(r.v, 2) : fr(rnd(r.v, d))), r.err || []); if (r.x) it.x = r.x; return it; });
+    const items = rows.map((r, i) => { const k = L[i], d = r.d == null ? 2 : r.d; const it = r.qcm ? qcm(k, r.qcm, r.ok, r.a) : num(k, r.v, d, r.a != null ? r.a : (Number.isInteger(rnd(r.v, d)) ? fr(r.v, 0) : d === 2 ? fr(r.v, 2) : fr(rnd(r.v, d))), r.err || []); if (r.x) it.x = r.x; if (!r.qcm) { const u = AN.unitFromText(r.lab); if (u) it.u = u; } return it; });
     return { titre, consigne, support: pre + rows.map((r, i) => r.qcm ? `<p class="tr-l">${L[i]}. ${r.lab}</p>` : ln(L[i], r.lab, items[i].a, r.w || 16)).join(''), items, hints };
   };
   /* ligne d’aide des exercices 🌱 guidés */
@@ -1617,6 +1914,7 @@ body.profmode .profbox{display:block}
   function verdict(it, s) {
     if (it.qcm) return { ok: +s === it.qcm.ok };
     const x = MC.parse(s); if (!Number.isFinite(x)) return { ok: false, empty: String(s).trim() === '' };
+    const ju = AN.judgeNum(it, s); if (ju.unitBad) return { ok: false, msg: ju.msg };
     if (Math.abs(x - it.v) <= (it.tol == null ? 1e-6 : it.tol) && !MC.formOK(it, s)) return { ok: false, msg: 'Ta valeur est proche, mais elle n’est pas arrondie comme demandé : donne le résultat arrondi.' };
     if (Math.abs(x - it.v) <= (it.tol == null ? 1e-6 : it.tol)) {
       if (it.irr) { const f = /(\d+)\s*\/\s*(\d+)/.exec(String(s).replace(/[\s  ]/g, '')), gd = (a, b) => b ? gd(b, a % b) : a; if (!f || gd(+f[1], +f[2]) !== 1) return { ok: false, msg: f ? 'Ta fraction est juste, mais elle n’est pas irréductible : simplifie-la.' : 'On demande une fraction irréductible, par exemple 3/4.' }; }
@@ -3934,14 +4232,10 @@ body.profmode .profbox{display:block}
   const notIrr = (it, s) => { const f = /(\d+)\s*\/\s*(\d+)/.exec(String(s).replace(/\s/g, '')); if (!f || !+f[2]) return false; const gd = (a, b) => b ? gd(b, a % b) : a; return gd(+f[1], +f[2]) !== 1 && Math.abs(+f[1] / +f[2] - it.v) < 1e-9; };
   /* 'ok' : réponse juste ; 'ko' : fausse ; 'cmp' : écriture libre, à comparer avec la correction */
   const mechJudge = (it, s) => { s = String(s).trim(); if (!s) return 'ko';
-    if (it.vs) { const got = mnums(s).sort((a, b) => a - b), want = it.vs.slice().sort((a, b) => a - b); const uniq = a => a.filter((v, i) => a.indexOf(v) === i); const g = uniq(got), w = uniq(want); return g.length === w.length && g.every((v, i) => Math.abs(v - w[i]) < 1e-6) ? 'ok' : 'ko'; }
+    if (it.vs) { const got = window.MCVR.candidates(s).map(c => c.v).sort((a, b) => a - b), want = it.vs.slice().sort((a, b) => a - b); const uniq = a => a.filter((v, i) => a.indexOf(v) === i); const g = uniq(got), w = uniq(want); return g.length === w.length && g.every((v, i) => Math.abs(v - w[i]) < 1e-6) ? 'ok' : 'ko'; }
     if (it.irr) { const f = /(\d+)\s*\/\s*(\d+)/.exec(s.replace(/[−–]/g, '-').replace(/\s/g, '')); if (!f || !+f[2]) return 'ko'; const gd = (a, b) => b ? gd(b, a % b) : a; if (gd(+f[1], +f[2]) !== 1) return 'ko'; }
-    if (it.v != null) { const g = mnums(s); return g.length && Math.abs(g[0] - it.v) <= (it.tol != null ? it.tol : 1e-6) && M.formOK(it, s) ? 'ok' : 'ko'; }
-    if (/x/.test(String(it.a)) && !/[a-wyz]{3,}/i.test(String(it.a))) { const ev = (str, x) => { const e = String(str).toLowerCase().replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/\^2/g, '²').replace(/²/g, '**2').replace(/,/g, '.').replace(/\s/g, '').replace(/(\d|\)|x(?!\*\*))(?=[(x])/g, '$1*'); if (!/^[0-9x+\-*/().]+$/.test(e)) return NaN; try { return Function('x', 'return ' + e)(x); } catch (err) { return NaN; } };
-      const same = [2, 5, -3].every(x => { const a = ev(s, x), b = ev(it.a, x); return Number.isFinite(a) && Math.abs(a - b) < 1e-9; });
-      if (same) return /^factorise/i.test(it.t) && !/\(/.test(s) ? 'ko' : 'ok'; if ([2, 5, -3].every(x => Number.isFinite(ev(s, x)))) return 'ko'; }
-    const yn = /^(oui|non|vrai|faux)\b/.exec(String(it.a).toLowerCase()); if (yn) return new RegExp('^' + yn[1]).test(s.toLowerCase().replace(/[^a-zé]/g, '')) ? 'ok' : 'ko';
-    return mnorm(s) === mnorm(it.a) ? 'ok' : 'cmp'; };
+    if (it.v != null) return window.MCVR.judgeNum({ v: it.v, tol: it.tol, u: window.MCVR.unitFromText(it.a) }, s).ok && M.formOK(it, s) ? 'ok' : 'ko';
+    return window.MCVR.judgeText(it.a, s, { text: it.t }); };
   document.addEventListener('click', e => { const t = e.target.closest('[data-mech-check],[data-mech-new],[data-mech-man]'); if (!t) return; const card = t.closest('.mech3'), c = byId[card.dataset.c], n = +card.dataset.n;
     if (t.hasAttribute('data-mech-man')) { delete MSEED[c.id + '.' + n]; const tmp = document.createElement('div'); tmp.innerHTML = mechApp(c, n); const nc = tmp.firstElementChild; card.replaceWith(nc); if (window.MCmathrun) window.MCmathrun.run(nc); return; }
     if (t.hasAttribute('data-mech-new')) { MSEED[c.id + '.' + n] = rnd9(); const tmp = document.createElement('div'); tmp.innerHTML = mechApp(c, n); const nc = tmp.firstElementChild; card.replaceWith(nc); if (window.MCmathrun) window.MCmathrun.run(nc); return; }
@@ -3956,7 +4250,7 @@ body.profmode .profbox{display:block}
     if (t.hasAttribute('data-auto-man')) { delete AUTOS[cid]; const tmp = document.createElement('div'); tmp.innerHTML = autoApp(byId[cid]); card.replaceWith(tmp.firstElementChild); return; }
     if (t.hasAttribute('data-auto-new')) { AUTOS[cid] = rnd9(); const tmp = document.createElement('div'); tmp.innerHTML = autoApp(byId[cid]); card.replaceWith(tmp.firstElementChild); return; }
     const qs = quizQs(card); let ok = 0;
-    $$('.aq', card).forEach((li, j) => { const q = qs[j]; let good; if (q.choices) { const sel = $('.ch.sel', li); good = !!sel && +sel.dataset.ak === q.ok; } else { good = M.check({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || '') }, String($('.inp', li).value).replace(/\s*€/, '').replace(/\s/g, '')); }
+    $$('.aq', card).forEach((li, j) => { const q = qs[j]; let good; if (q.choices) { const sel = $('.ch.sel', li); good = !!sel && +sel.dataset.ak === q.ok; } else { good = M.check({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || '') }, $('.inp', li).value); }
       li.classList.toggle('ok', good); li.classList.toggle('ko', !good); $('.afb', li).innerHTML = good ? '✅' : `❌ <span class="sol">${q.a}</span>`; if (good) ok++; });
     $('.score', card).textContent = `${ok} / ${qs.length}`; });
   window.MCVAFL = (cid, key) => flashQs(byId[cid], key);
@@ -4027,15 +4321,16 @@ body.profmode .profbox{display:block}
     const [r1, r2] = c.resolus;
     let k = 0;
     const a1 = `<article class="rs c-${c.col}"><div class="rs-h"><span class="rs-k">Exercice résolu</span><span class="rs-t">${r1.titre}</span></div><div class="rs-en" id="rs0">${r1.enonce}${r1.doc ? `<div class="rs-doc">${r1.doc}</div>` : ''}${sayBtn('#rs0')}</div><table class="rs-t2"><tr><th>Ce que j’écris</th><th>Pourquoi je le fais</th></tr>${r1.rows.map((x, j) => `<tr class="step" ${j ? 'hidden' : ''}><td class="rs-w"><span class="rs-s">${j + 1}</span><span>${x[0]}</span></td><td class="rs-x">${x[1]}</td></tr>`).join('')}</table><div class="rs-act"><button class="btn" data-next>Étape suivante ▶</button><button class="btn ghost" data-all>Tout afficher</button></div><p class="rs-ver" hidden>🔁 <b>Je vérifie</b> · ${r1.verif}</p><p class="rs-rep" hidden>✅ ${r1.rep}</p></article>`;
-    const fill = h => h.replace(/⟦([^⟧]+)⟧/g, (m, a) => `<input class="inp rsi" data-k="${k++}" data-a="${esc(a.replace(/<[^>]+>/g, ''))}" aria-label="Case à compléter" size="${Math.max(4, Math.min(18, a.length + 1))}">`);
+    const fill = h => h.replace(/⟦([^⟧]+)⟧/g, (m, a) => `<input class="inp rsi" inputmode="${window.MCVR.needsText(a.replace(/<[^>]+>/g, '')) ? 'text' : 'decimal'}" data-k="${k++}" data-a="${esc(a.replace(/<[^>]+>/g, ''))}" aria-label="Case à compléter" size="${Math.max(4, Math.min(18, a.length + 1))}">`);
     const a2 = `<article class="rs rs2 c-${c.col}" id="rs2"><div class="rs-h"><span class="rs-k">✍️ À toi</span><span class="rs-t">${r2.titre}</span></div><div class="rs-en">${r2.enonce}${r2.doc ? `<div class="rs-doc">${r2.doc}</div>` : ''}</div><table class="rs-t2"><tr><th>Ce que j’écris</th><th>Pourquoi je le fais</th></tr>${r2.rows.map((x, j) => `<tr><td class="rs-w"><span class="rs-s">${j + 1}</span><span>${fill(x[0])}</span></td><td class="rs-x">${x[1]}</td></tr>`).join('')}</table><div class="rs-act"><button class="btn" data-rs2>Vérifier mes cases</button><span class="score"></span></div><p class="rs-ver">🔁 <b>Je vérifie</b> · ${r2.verif}</p><p class="rs-rep" hidden>✅ ${r2.rep}</p></article>`;
     return `<h2 class="etape">Une méthode, deux temps : je regarde, puis je fais</h2>` + a1 + a2 + `<h2 class="etape">🎛️ Je manipule</h2><div id="wg" class="c-${c.col}"></div>`;
   }
   function checkRs2(art) {
     let ok = 0; const ins = $$('.rsi', art);
-    const NUM = /^[−-]?[\d\s]+([,.]\d+)?\s*(€|%|min|cm|m|L|h|kg|km|ans?)?$/, num = x => M.parse(String(x).replace(/\s*(€|%|min|cm|m|L|h|kg|km|ans?)$/, '').replace(/\s/g, ''));
-    ins.forEach(i => { const a = i.dataset.a.trim(), v = i.value.trim();
-      let good; if (NUM.test(a)) { const nv = num(v); good = Number.isFinite(nv) && Math.abs(nv - num(a)) < .006; } else good = norm(v) === norm(a) || (norm(v).length > 3 && norm(a).includes(norm(v)));
+    /* lecture des écritures par shared/answer.js : nombre (tolérance 0,006), expression en x, ou mot */
+    const R = window.MCVR;
+    ins.forEach(i => { const a = i.dataset.a.trim(), v = i.value.trim(), pure = R.needsText(a) ? null : R.readPure(a);
+      const good = pure ? R.judgeNum({ v: pure.v, tol: .006, u: pure.unit }, v).ok : (R.judgeText(a, v, {}) === 'ok' || (norm(v).length > 3 && norm(a).includes(norm(v))));
       i.classList.toggle('good', good); i.classList.toggle('bad', !good); if (good) ok++; else i.title = 'Attendu : ' + a; });
     $('.score', art).textContent = ok === ins.length ? `${ok} / ${ins.length} · ${bravo()}` : `${ok} / ${ins.length} · Relis l’exercice résolu juste au-dessus : la méthode est la même.`;
     if (ok === ins.length) { $('.rs-rep', art).hidden = false; setProg(art.dataset.c || cur(), 'r2', { ok: true }); }
@@ -4062,7 +4357,7 @@ body.profmode .profbox{display:block}
   const metierCard = c => { const m = c.metier.job; return `<article class="mt3a c-${c.col}"><h3>🧑‍🔧 Les maths dans un contexte professionnel</h3><p><b>${m.nom}</b> · ${m.fait}</p><p>📐 <b>Ses maths</b> · ${m.maths}</p><p class="small"><b>Après le CAP</b> · ${m.apres.join(' · ')}</p></article>`; };
   /* les cases lettrées du support deviennent des champs de saisie */
   function mountTr(card) {
-    $$('.sup .tb[data-k]', card).forEach(tb => { const inp = document.createElement('input'); inp.className = 'inp tbi'; inp.dataset.k = tb.dataset.k; inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-label', 'Case ' + tb.dataset.k); inp.placeholder = tb.dataset.k; tb.replaceWith(inp); });
+    $$('.sup .tb[data-k]', card).forEach(tb => { const inp = document.createElement('input'); inp.className = 'inp tbi'; inp.dataset.k = tb.dataset.k; inp.setAttribute('inputmode', window.MCVR.needsText(tb.dataset.a || '') ? 'text' : 'decimal'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-label', 'Case ' + tb.dataset.k); inp.placeholder = tb.dataset.k; tb.replaceWith(inp); });
     // les cases dessinées (SVG) deviennent des champs posés sur le dessin, si l’écran est assez grand ; sinon, la liste sous le dessin
     const sup = $('.sup', card); if (!sup) return; sup.style.position = 'relative';
     $$('.sb', sup).forEach(g => { const k = ($('.sbk', g) || {}).textContent, it3 = k && $(`.it3[data-k="${k.trim()}"]`, card); if (!it3 || $('.ch', it3)) return;
@@ -4111,7 +4406,7 @@ body.profmode .profbox{display:block}
   const qaBlock = (q, j, cpq) => `<div class="qa" data-j="${j}"><p class="qa-q"><b>${q.l}</b> ${q.t}${cpq ? ` <span class="cp2 cp-${qComp(q.t.replace(/<[^>]*>/g, ''))}">${CPS[qComp(q.t.replace(/<[^>]*>/g, ''))]}</span>` : ''}</p>${q.v != null ? `<div class="qa-r">${q.lab ? `<span class="qa-l">${q.lab}</span>` : ''}<input class="inp" inputmode="decimal" autocomplete="off" aria-label="Réponse ${esc(q.l)}" placeholder="ma réponse"><button class="btn sm" data-qv>Vérifier</button></div>` : `<div class="qa-r"><textarea class="inp txt" rows="2" aria-label="Réponse rédigée ${esc(q.l)}" placeholder="J’écris ma réponse ici"></textarea><button class="btn sm ghost" data-qs>Comparer</button></div>`}<p class="qa-fb" aria-live="polite"></p></div>`;
   function checkQ(pb, qa) {
     const c = byId[pb.dataset.c], p = findP(c, pb.dataset.p), q = p.qs[+qa.dataset.j], fb = $('.qa-fb', qa), n = (+qa.dataset.n || 0) + 1; qa.dataset.n = n;
-    const v = TR.verdict({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || ''), err: q.err || [] }, $('.inp', qa).value);
+    const v = TR.verdict({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || ''), err: q.err || [], u: window.MCVR.unitFromText(q.lab || '') }, $('.inp', qa).value);
     qa.classList.toggle('ok', v.ok);
     fb.innerHTML = v.ok ? `${bravo()} <span class="small">(${q.a})</span>` : v.msg ? `🔎 ${v.msg}` : n >= 2 ? `❌ Réponse attendue : <b>${q.a}</b>. Relis la correction pour voir le calcul.` : v.empty ? '✏️ Écris ta réponse.' : '❌ Pas encore. Relis les données surlignées, ou demande un indice.';
     if ($$('.qa', pb).every(x => x.classList.contains('ok') || !$('[data-qv]', x))) markDone(c, p, pb);
@@ -4288,6 +4583,32 @@ body.profmode .profbox{display:block}
   /* pour les tests automatiques : lecture seule des tirages en cours */
   window.MCVAPP = { seeds: SEEDS, dep: () => DEP && DEP.d }; window.MCVADATA = DATA; window.MCVAFNV = fnv;
   applyPrefs(); render();
+
+  /* ===== Barre de touches rapides pour écrire une réponse (téléphone et tablette) =====
+     Le clavier « chiffres » d’un téléphone n’a ni signe moins, ni barre de fraction, ni lettre :
+     cette barre, collée au-dessus du clavier, permet d’écrire − / × ÷ ^ ² √ ( ) x π ; la touche ABC / 123 change de clavier. */
+  (function () {
+    if (!(window.matchMedia && matchMedia('(pointer:coarse)').matches)) return;       // PC : le vrai clavier suffit
+    const bar = document.createElement('div'); bar.id = 'kbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Touches rapides pour écrire ta réponse');
+    bar.innerHTML = ['−', '/', '×', '÷', '^', '²', '√', '(', ')', 'x', 'π'].map(k => `<button type="button" class="kk" data-k="${k}" aria-label="${({ '−': 'moins', '/': 'barre de fraction', '×': 'fois', '÷': 'divisé par', '^': 'puissance', '²': 'au carré', '√': 'racine carrée', '(': 'parenthèse ouvrante', ')': 'parenthèse fermante', x: 'lettre x', 'π': 'pi' })[k]}">${k}</button>`).join('') + '<button type="button" class="kk kmode" data-mode aria-label="Changer de clavier : lettres ou chiffres">ABC</button>';
+    document.body.appendChild(bar);
+    let cur = null, switching = false, hideT = 0;
+    const isAns = el => !!(el && el.matches && el.matches('input.inp, textarea.inp, input.tbi, input.rsi') && !el.matches('[type=search],[type=range]') && !el.closest('.gtools'));
+    const place = () => { const vv = window.visualViewport; if (!vv) { bar.style.bottom = '0'; bar.style.top = 'auto'; return; } bar.style.top = Math.max(0, vv.offsetTop + vv.height - bar.offsetHeight) + 'px'; bar.style.left = vv.offsetLeft + 'px'; bar.style.width = vv.width + 'px'; };
+    const label = () => { const b = $('[data-mode]', bar); if (b && cur) b.textContent = cur.inputMode === 'text' ? '123' : 'ABC'; };
+    const show = el => { cur = el; clearTimeout(hideT); bar.hidden = false; document.body.classList.add('kb-on'); label(); place(); };
+    const hide = () => { hideT = setTimeout(() => { if (switching || isAns(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); };
+    document.addEventListener('focusin', e => { if (isAns(e.target)) show(e.target); });
+    document.addEventListener('focusout', e => { if (isAns(e.target)) hide(); });
+    if (window.visualViewport) { visualViewport.addEventListener('resize', place); visualViewport.addEventListener('scroll', place); }
+    /* pointerdown + preventDefault : la touche ne vole pas le focus, le clavier reste ouvert */
+    bar.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button'); if (!b || !cur) return; e.preventDefault();
+      if (b.hasAttribute('data-mode')) { const el = cur; switching = true; el.inputMode = el.inputMode === 'text' ? 'decimal' : 'text'; el.blur(); setTimeout(() => { el.focus(); switching = false; label(); }, 40); return; }
+      const k = b.dataset.k, a = cur.selectionStart == null ? cur.value.length : cur.selectionStart, z = cur.selectionEnd == null ? a : cur.selectionEnd;
+      cur.setRangeText(k, a, z, 'end'); cur.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  })();
 })();
 </script>
 <script>/* Schémas SVG : (1) aucun texte coupé au bord du dessin, (2) aucune étiquette traversée par un trait ou posée sur un autre texte,

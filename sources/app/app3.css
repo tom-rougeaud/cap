@@ -222,3 +222,11 @@ body.profmode .profbox{display:block}
 .profsw[aria-pressed=true]{background:#C0392B;color:#fff;border-color:#C0392B}
 .flashc{border-style:dashed}
 .profbox .pk{list-style:none;margin-left:0}
+
+/* barre de touches rapides pour écrire une réponse (téléphone / tablette) */
+#kbar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:#E8EAF2;border-top:1px solid #B9BED2;box-sizing:border-box;touch-action:manipulation}
+#kbar[hidden]{display:none}
+#kbar .kk{flex:1 1 0;min-width:0;min-height:44px;border:1px solid #9AA1BC;border-radius:10px;background:#fff;color:#1F2547;font:800 19px 'Nunito Sans',system-ui,sans-serif;padding:0;cursor:pointer}
+#kbar .kk:active{background:#D5D9EA}
+#kbar .kmode{flex:1.6 1 0;font-size:15px;background:#1F2547;color:#fff;border-color:#1F2547}
+body.kb-on{padding-bottom:64px}

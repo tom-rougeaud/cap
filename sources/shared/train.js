@@ -6,6 +6,7 @@
 (function (root) {
   'use strict';
   const MC = typeof module !== 'undefined' ? require('./gens.js').MCVG : root.MCVG;
+  const AN = typeof module !== 'undefined' ? require('./answer.js').MCVR : root.MCVR;   // lecture des réponses saisies
   const P = typeof module !== 'undefined' ? require('./g1.js').MCVP : root.MCVP;
   const { fr, rnd, rng } = MC;
   const PIE = typeof module !== 'undefined' ? require('./pie.js') : root.MCVPIE;
@@ -40,7 +41,7 @@
   /* un exercice à trois niveaux : f(R, niv) avec niv = 0 (courant), -1 (🌱 guidé), +1 (🚀 défi) ; ids id, id + 'a', id + 'd' */
   const lv = (id, f) => { TR[id] = R => f(R, 0); TR[id + 'a'] = R => f(R, -1); TR[id + 'd'] = R => f(R, 1); };
   const Q = (titre, consigne, rows, hints, pre = '') => {
-    const items = rows.map((r, i) => { const k = L[i], d = r.d == null ? 2 : r.d; const it = r.qcm ? qcm(k, r.qcm, r.ok, r.a) : num(k, r.v, d, r.a != null ? r.a : (Number.isInteger(rnd(r.v, d)) ? fr(r.v, 0) : d === 2 ? fr(r.v, 2) : fr(rnd(r.v, d))), r.err || []); if (r.x) it.x = r.x; return it; });
+    const items = rows.map((r, i) => { const k = L[i], d = r.d == null ? 2 : r.d; const it = r.qcm ? qcm(k, r.qcm, r.ok, r.a) : num(k, r.v, d, r.a != null ? r.a : (Number.isInteger(rnd(r.v, d)) ? fr(r.v, 0) : d === 2 ? fr(r.v, 2) : fr(rnd(r.v, d))), r.err || []); if (r.x) it.x = r.x; if (!r.qcm) { const u = AN.unitFromText(r.lab); if (u) it.u = u; } return it; });
     return { titre, consigne, support: pre + rows.map((r, i) => r.qcm ? `<p class="tr-l">${L[i]}. ${r.lab}</p>` : ln(L[i], r.lab, items[i].a, r.w || 16)).join(''), items, hints };
   };
   /* ligne d’aide des exercices 🌱 guidés */
@@ -52,6 +53,7 @@
   function verdict(it, s) {
     if (it.qcm) return { ok: +s === it.qcm.ok };
     const x = MC.parse(s); if (!Number.isFinite(x)) return { ok: false, empty: String(s).trim() === '' };
+    const ju = AN.judgeNum(it, s); if (ju.unitBad) return { ok: false, msg: ju.msg };
     if (Math.abs(x - it.v) <= (it.tol == null ? 1e-6 : it.tol) && !MC.formOK(it, s)) return { ok: false, msg: 'Ta valeur est proche, mais elle n’est pas arrondie comme demandé : donne le résultat arrondi.' };
     if (Math.abs(x - it.v) <= (it.tol == null ? 1e-6 : it.tol)) {
       if (it.irr) { const f = /(\d+)\s*\/\s*(\d+)/.exec(String(s).replace(/[\s  ]/g, '')), gd = (a, b) => b ? gd(b, a % b) : a; if (!f || gd(+f[1], +f[2]) !== 1) return { ok: false, msg: f ? 'Ta fraction est juste, mais elle n’est pas irréductible : simplifie-la.' : 'On demande une fraction irréductible, par exemple 3/4.' }; }

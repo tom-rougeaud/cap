@@ -44,3 +44,6 @@ La version professeur (`build/maths-cap-professeur.pdf`) n’est pas publiée.
 Données réelles : voir la page « À propos » de l’appli (sources et date de consultation). Les entreprises, clubs et jeux des exercices sont inventés (un rappel figure au début du manuel).
 
 Tom Rougeaud · licence CC BY-NC 4.0.
+
+## Lecture des réponses saisies (déc. 2026)
+`shared/answer.js` (`MCVR`) lit toutes les saisies libres : moins (`-` `−` `–` « moins »), virgule ou point, `a/b` `a÷b`, `* × · x X`, `^2` `²`, `√` `racine(`, phrases (« la réponse est 12 km »), unités (une unité fausse est refusée), expressions en x, mots (oui/non). Les règles propres au CAP (arrondi demandé, fraction irréductible) sont conservées. Sur téléphone, une barre de touches (− / × ÷ ^ ² √ ( ) x π) s’ouvre au-dessus du clavier. Contrôle : `node test-answers.js` (0 refus à tort, 0 acceptation à tort).

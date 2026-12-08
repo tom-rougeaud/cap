@@ -1,6 +1,6 @@
 /* Service worker : garde en mémoire (sur l’appareil) les fichiers du site déjà ouverts, pour fonctionner sans connexion.
    Réseau d’abord (pour toujours avoir la dernière version), mémoire en secours. Aucune donnée n’est envoyée ailleurs. */
-const CACHE = 'mcv-pwa-v1';
+const CACHE = 'mcv-pwa-v2';
 const BASE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).catch(() => { }).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

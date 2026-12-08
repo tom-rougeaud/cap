@@ -101,14 +101,10 @@
   const notIrr = (it, s) => { const f = /(\d+)\s*\/\s*(\d+)/.exec(String(s).replace(/\s/g, '')); if (!f || !+f[2]) return false; const gd = (a, b) => b ? gd(b, a % b) : a; return gd(+f[1], +f[2]) !== 1 && Math.abs(+f[1] / +f[2] - it.v) < 1e-9; };
   /* 'ok' : réponse juste ; 'ko' : fausse ; 'cmp' : écriture libre, à comparer avec la correction */
   const mechJudge = (it, s) => { s = String(s).trim(); if (!s) return 'ko';
-    if (it.vs) { const got = mnums(s).sort((a, b) => a - b), want = it.vs.slice().sort((a, b) => a - b); const uniq = a => a.filter((v, i) => a.indexOf(v) === i); const g = uniq(got), w = uniq(want); return g.length === w.length && g.every((v, i) => Math.abs(v - w[i]) < 1e-6) ? 'ok' : 'ko'; }
+    if (it.vs) { const got = window.MCVR.candidates(s).map(c => c.v).sort((a, b) => a - b), want = it.vs.slice().sort((a, b) => a - b); const uniq = a => a.filter((v, i) => a.indexOf(v) === i); const g = uniq(got), w = uniq(want); return g.length === w.length && g.every((v, i) => Math.abs(v - w[i]) < 1e-6) ? 'ok' : 'ko'; }
     if (it.irr) { const f = /(\d+)\s*\/\s*(\d+)/.exec(s.replace(/[−–]/g, '-').replace(/\s/g, '')); if (!f || !+f[2]) return 'ko'; const gd = (a, b) => b ? gd(b, a % b) : a; if (gd(+f[1], +f[2]) !== 1) return 'ko'; }
-    if (it.v != null) { const g = mnums(s); return g.length && Math.abs(g[0] - it.v) <= (it.tol != null ? it.tol : 1e-6) && M.formOK(it, s) ? 'ok' : 'ko'; }
-    if (/x/.test(String(it.a)) && !/[a-wyz]{3,}/i.test(String(it.a))) { const ev = (str, x) => { const e = String(str).toLowerCase().replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/\^2/g, '²').replace(/²/g, '**2').replace(/,/g, '.').replace(/\s/g, '').replace(/(\d|\)|x(?!\*\*))(?=[(x])/g, '$1*'); if (!/^[0-9x+\-*/().]+$/.test(e)) return NaN; try { return Function('x', 'return ' + e)(x); } catch (err) { return NaN; } };
-      const same = [2, 5, -3].every(x => { const a = ev(s, x), b = ev(it.a, x); return Number.isFinite(a) && Math.abs(a - b) < 1e-9; });
-      if (same) return /^factorise/i.test(it.t) && !/\(/.test(s) ? 'ko' : 'ok'; if ([2, 5, -3].every(x => Number.isFinite(ev(s, x)))) return 'ko'; }
-    const yn = /^(oui|non|vrai|faux)\b/.exec(String(it.a).toLowerCase()); if (yn) return new RegExp('^' + yn[1]).test(s.toLowerCase().replace(/[^a-zé]/g, '')) ? 'ok' : 'ko';
-    return mnorm(s) === mnorm(it.a) ? 'ok' : 'cmp'; };
+    if (it.v != null) return window.MCVR.judgeNum({ v: it.v, tol: it.tol, u: window.MCVR.unitFromText(it.a) }, s).ok && M.formOK(it, s) ? 'ok' : 'ko';
+    return window.MCVR.judgeText(it.a, s, { text: it.t }); };
   document.addEventListener('click', e => { const t = e.target.closest('[data-mech-check],[data-mech-new],[data-mech-man]'); if (!t) return; const card = t.closest('.mech3'), c = byId[card.dataset.c], n = +card.dataset.n;
     if (t.hasAttribute('data-mech-man')) { delete MSEED[c.id + '.' + n]; const tmp = document.createElement('div'); tmp.innerHTML = mechApp(c, n); const nc = tmp.firstElementChild; card.replaceWith(nc); if (window.MCmathrun) window.MCmathrun.run(nc); return; }
     if (t.hasAttribute('data-mech-new')) { MSEED[c.id + '.' + n] = rnd9(); const tmp = document.createElement('div'); tmp.innerHTML = mechApp(c, n); const nc = tmp.firstElementChild; card.replaceWith(nc); if (window.MCmathrun) window.MCmathrun.run(nc); return; }
@@ -123,7 +119,7 @@
     if (t.hasAttribute('data-auto-man')) { delete AUTOS[cid]; const tmp = document.createElement('div'); tmp.innerHTML = autoApp(byId[cid]); card.replaceWith(tmp.firstElementChild); return; }
     if (t.hasAttribute('data-auto-new')) { AUTOS[cid] = rnd9(); const tmp = document.createElement('div'); tmp.innerHTML = autoApp(byId[cid]); card.replaceWith(tmp.firstElementChild); return; }
     const qs = quizQs(card); let ok = 0;
-    $$('.aq', card).forEach((li, j) => { const q = qs[j]; let good; if (q.choices) { const sel = $('.ch.sel', li); good = !!sel && +sel.dataset.ak === q.ok; } else { good = M.check({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || '') }, String($('.inp', li).value).replace(/\s*€/, '').replace(/\s/g, '')); }
+    $$('.aq', card).forEach((li, j) => { const q = qs[j]; let good; if (q.choices) { const sel = $('.ch.sel', li); good = !!sel && +sel.dataset.ak === q.ok; } else { good = M.check({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || '') }, $('.inp', li).value); }
       li.classList.toggle('ok', good); li.classList.toggle('ko', !good); $('.afb', li).innerHTML = good ? '✅' : `❌ <span class="sol">${q.a}</span>`; if (good) ok++; });
     $('.score', card).textContent = `${ok} / ${qs.length}`; });
   window.MCVAFL = (cid, key) => flashQs(byId[cid], key);
@@ -194,15 +190,16 @@
     const [r1, r2] = c.resolus;
     let k = 0;
     const a1 = `<article class="rs c-${c.col}"><div class="rs-h"><span class="rs-k">Exercice résolu</span><span class="rs-t">${r1.titre}</span></div><div class="rs-en" id="rs0">${r1.enonce}${r1.doc ? `<div class="rs-doc">${r1.doc}</div>` : ''}${sayBtn('#rs0')}</div><table class="rs-t2"><tr><th>Ce que j’écris</th><th>Pourquoi je le fais</th></tr>${r1.rows.map((x, j) => `<tr class="step" ${j ? 'hidden' : ''}><td class="rs-w"><span class="rs-s">${j + 1}</span><span>${x[0]}</span></td><td class="rs-x">${x[1]}</td></tr>`).join('')}</table><div class="rs-act"><button class="btn" data-next>Étape suivante ▶</button><button class="btn ghost" data-all>Tout afficher</button></div><p class="rs-ver" hidden>🔁 <b>Je vérifie</b> · ${r1.verif}</p><p class="rs-rep" hidden>✅ ${r1.rep}</p></article>`;
-    const fill = h => h.replace(/⟦([^⟧]+)⟧/g, (m, a) => `<input class="inp rsi" data-k="${k++}" data-a="${esc(a.replace(/<[^>]+>/g, ''))}" aria-label="Case à compléter" size="${Math.max(4, Math.min(18, a.length + 1))}">`);
+    const fill = h => h.replace(/⟦([^⟧]+)⟧/g, (m, a) => `<input class="inp rsi" inputmode="${window.MCVR.needsText(a.replace(/<[^>]+>/g, '')) ? 'text' : 'decimal'}" data-k="${k++}" data-a="${esc(a.replace(/<[^>]+>/g, ''))}" aria-label="Case à compléter" size="${Math.max(4, Math.min(18, a.length + 1))}">`);
     const a2 = `<article class="rs rs2 c-${c.col}" id="rs2"><div class="rs-h"><span class="rs-k">✍️ À toi</span><span class="rs-t">${r2.titre}</span></div><div class="rs-en">${r2.enonce}${r2.doc ? `<div class="rs-doc">${r2.doc}</div>` : ''}</div><table class="rs-t2"><tr><th>Ce que j’écris</th><th>Pourquoi je le fais</th></tr>${r2.rows.map((x, j) => `<tr><td class="rs-w"><span class="rs-s">${j + 1}</span><span>${fill(x[0])}</span></td><td class="rs-x">${x[1]}</td></tr>`).join('')}</table><div class="rs-act"><button class="btn" data-rs2>Vérifier mes cases</button><span class="score"></span></div><p class="rs-ver">🔁 <b>Je vérifie</b> · ${r2.verif}</p><p class="rs-rep" hidden>✅ ${r2.rep}</p></article>`;
     return `<h2 class="etape">Une méthode, deux temps : je regarde, puis je fais</h2>` + a1 + a2 + `<h2 class="etape">🎛️ Je manipule</h2><div id="wg" class="c-${c.col}"></div>`;
   }
   function checkRs2(art) {
     let ok = 0; const ins = $$('.rsi', art);
-    const NUM = /^[−-]?[\d\s]+([,.]\d+)?\s*(€|%|min|cm|m|L|h|kg|km|ans?)?$/, num = x => M.parse(String(x).replace(/\s*(€|%|min|cm|m|L|h|kg|km|ans?)$/, '').replace(/\s/g, ''));
-    ins.forEach(i => { const a = i.dataset.a.trim(), v = i.value.trim();
-      let good; if (NUM.test(a)) { const nv = num(v); good = Number.isFinite(nv) && Math.abs(nv - num(a)) < .006; } else good = norm(v) === norm(a) || (norm(v).length > 3 && norm(a).includes(norm(v)));
+    /* lecture des écritures par shared/answer.js : nombre (tolérance 0,006), expression en x, ou mot */
+    const R = window.MCVR;
+    ins.forEach(i => { const a = i.dataset.a.trim(), v = i.value.trim(), pure = R.needsText(a) ? null : R.readPure(a);
+      const good = pure ? R.judgeNum({ v: pure.v, tol: .006, u: pure.unit }, v).ok : (R.judgeText(a, v, {}) === 'ok' || (norm(v).length > 3 && norm(a).includes(norm(v))));
       i.classList.toggle('good', good); i.classList.toggle('bad', !good); if (good) ok++; else i.title = 'Attendu : ' + a; });
     $('.score', art).textContent = ok === ins.length ? `${ok} / ${ins.length} · ${bravo()}` : `${ok} / ${ins.length} · Relis l’exercice résolu juste au-dessus : la méthode est la même.`;
     if (ok === ins.length) { $('.rs-rep', art).hidden = false; setProg(art.dataset.c || cur(), 'r2', { ok: true }); }
@@ -229,7 +226,7 @@
   const metierCard = c => { const m = c.metier.job; return `<article class="mt3a c-${c.col}"><h3>🧑‍🔧 Les maths dans un contexte professionnel</h3><p><b>${m.nom}</b> · ${m.fait}</p><p>📐 <b>Ses maths</b> · ${m.maths}</p><p class="small"><b>Après le CAP</b> · ${m.apres.join(' · ')}</p></article>`; };
   /* les cases lettrées du support deviennent des champs de saisie */
   function mountTr(card) {
-    $$('.sup .tb[data-k]', card).forEach(tb => { const inp = document.createElement('input'); inp.className = 'inp tbi'; inp.dataset.k = tb.dataset.k; inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-label', 'Case ' + tb.dataset.k); inp.placeholder = tb.dataset.k; tb.replaceWith(inp); });
+    $$('.sup .tb[data-k]', card).forEach(tb => { const inp = document.createElement('input'); inp.className = 'inp tbi'; inp.dataset.k = tb.dataset.k; inp.setAttribute('inputmode', window.MCVR.needsText(tb.dataset.a || '') ? 'text' : 'decimal'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-label', 'Case ' + tb.dataset.k); inp.placeholder = tb.dataset.k; tb.replaceWith(inp); });
     // les cases dessinées (SVG) deviennent des champs posés sur le dessin, si l’écran est assez grand ; sinon, la liste sous le dessin
     const sup = $('.sup', card); if (!sup) return; sup.style.position = 'relative';
     $$('.sb', sup).forEach(g => { const k = ($('.sbk', g) || {}).textContent, it3 = k && $(`.it3[data-k="${k.trim()}"]`, card); if (!it3 || $('.ch', it3)) return;
@@ -278,7 +275,7 @@
   const qaBlock = (q, j, cpq) => `<div class="qa" data-j="${j}"><p class="qa-q"><b>${q.l}</b> ${q.t}${cpq ? ` <span class="cp2 cp-${qComp(q.t.replace(/<[^>]*>/g, ''))}">${CPS[qComp(q.t.replace(/<[^>]*>/g, ''))]}</span>` : ''}</p>${q.v != null ? `<div class="qa-r">${q.lab ? `<span class="qa-l">${q.lab}</span>` : ''}<input class="inp" inputmode="decimal" autocomplete="off" aria-label="Réponse ${esc(q.l)}" placeholder="ma réponse"><button class="btn sm" data-qv>Vérifier</button></div>` : `<div class="qa-r"><textarea class="inp txt" rows="2" aria-label="Réponse rédigée ${esc(q.l)}" placeholder="J’écris ma réponse ici"></textarea><button class="btn sm ghost" data-qs>Comparer</button></div>`}<p class="qa-fb" aria-live="polite"></p></div>`;
   function checkQ(pb, qa) {
     const c = byId[pb.dataset.c], p = findP(c, pb.dataset.p), q = p.qs[+qa.dataset.j], fb = $('.qa-fb', qa), n = (+qa.dataset.n || 0) + 1; qa.dataset.n = n;
-    const v = TR.verdict({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || ''), err: q.err || [] }, $('.inp', qa).value);
+    const v = TR.verdict({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || ''), err: q.err || [], u: window.MCVR.unitFromText(q.lab || '') }, $('.inp', qa).value);
     qa.classList.toggle('ok', v.ok);
     fb.innerHTML = v.ok ? `${bravo()} <span class="small">(${q.a})</span>` : v.msg ? `🔎 ${v.msg}` : n >= 2 ? `❌ Réponse attendue : <b>${q.a}</b>. Relis la correction pour voir le calcul.` : v.empty ? '✏️ Écris ta réponse.' : '❌ Pas encore. Relis les données surlignées, ou demande un indice.';
     if ($$('.qa', pb).every(x => x.classList.contains('ok') || !$('[data-qv]', x))) markDone(c, p, pb);
@@ -455,4 +452,30 @@
   /* pour les tests automatiques : lecture seule des tirages en cours */
   window.MCVAPP = { seeds: SEEDS, dep: () => DEP && DEP.d }; window.MCVADATA = DATA; window.MCVAFNV = fnv;
   applyPrefs(); render();
+
+  /* ===== Barre de touches rapides pour écrire une réponse (téléphone et tablette) =====
+     Le clavier « chiffres » d’un téléphone n’a ni signe moins, ni barre de fraction, ni lettre :
+     cette barre, collée au-dessus du clavier, permet d’écrire − / × ÷ ^ ² √ ( ) x π ; la touche ABC / 123 change de clavier. */
+  (function () {
+    if (!(window.matchMedia && matchMedia('(pointer:coarse)').matches)) return;       // PC : le vrai clavier suffit
+    const bar = document.createElement('div'); bar.id = 'kbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Touches rapides pour écrire ta réponse');
+    bar.innerHTML = ['−', '/', '×', '÷', '^', '²', '√', '(', ')', 'x', 'π'].map(k => `<button type="button" class="kk" data-k="${k}" aria-label="${({ '−': 'moins', '/': 'barre de fraction', '×': 'fois', '÷': 'divisé par', '^': 'puissance', '²': 'au carré', '√': 'racine carrée', '(': 'parenthèse ouvrante', ')': 'parenthèse fermante', x: 'lettre x', 'π': 'pi' })[k]}">${k}</button>`).join('') + '<button type="button" class="kk kmode" data-mode aria-label="Changer de clavier : lettres ou chiffres">ABC</button>';
+    document.body.appendChild(bar);
+    let cur = null, switching = false, hideT = 0;
+    const isAns = el => !!(el && el.matches && el.matches('input.inp, textarea.inp, input.tbi, input.rsi') && !el.matches('[type=search],[type=range]') && !el.closest('.gtools'));
+    const place = () => { const vv = window.visualViewport; if (!vv) { bar.style.bottom = '0'; bar.style.top = 'auto'; return; } bar.style.top = Math.max(0, vv.offsetTop + vv.height - bar.offsetHeight) + 'px'; bar.style.left = vv.offsetLeft + 'px'; bar.style.width = vv.width + 'px'; };
+    const label = () => { const b = $('[data-mode]', bar); if (b && cur) b.textContent = cur.inputMode === 'text' ? '123' : 'ABC'; };
+    const show = el => { cur = el; clearTimeout(hideT); bar.hidden = false; document.body.classList.add('kb-on'); label(); place(); };
+    const hide = () => { hideT = setTimeout(() => { if (switching || isAns(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); };
+    document.addEventListener('focusin', e => { if (isAns(e.target)) show(e.target); });
+    document.addEventListener('focusout', e => { if (isAns(e.target)) hide(); });
+    if (window.visualViewport) { visualViewport.addEventListener('resize', place); visualViewport.addEventListener('scroll', place); }
+    /* pointerdown + preventDefault : la touche ne vole pas le focus, le clavier reste ouvert */
+    bar.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button'); if (!b || !cur) return; e.preventDefault();
+      if (b.hasAttribute('data-mode')) { const el = cur; switching = true; el.inputMode = el.inputMode === 'text' ? 'decimal' : 'text'; el.blur(); setTimeout(() => { el.focus(); switching = false; label(); }, 40); return; }
+      const k = b.dataset.k, a = cur.selectionStart == null ? cur.value.length : cur.selectionStart, z = cur.selectionEnd == null ? a : cur.selectionEnd;
+      cur.setRangeText(k, a, z, 'end'); cur.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  })();
 })();
