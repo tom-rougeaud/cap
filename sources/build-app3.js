@@ -28,13 +28,8 @@ const DECO = `<svg viewBox="0 0 840 300" preserveAspectRatio="xMidYMid slice" xm
 const CCF = require('./content/ccf3')(chk).map(sj => ({ id: sj.id, titre: sj.titre, grille: sj.grille, redac: sj.redac, lieu: '', auto: sj.auto.map(qv), exos: sj.exos.map(x => ({ t: x.t, intro: x.intro, qs: x.qs.map(qv) })) }));
 if (errs) { console.error(errs + ' erreur(s) dans les CCF blancs'); process.exit(1); }
 const PDFCCF = 'pdf/chapitres/maths-cap-ccf-blancs.pdf', HASCCF = fs.existsSync(path.join(path.dirname(OUT), PDFCCF));
-/* pages du manuel imprimé : relevées pendant la pagination du PDF (make3.py) */
-const PAGES = (() => { try {
-  const R = JSON.parse(rd('build/eleve.result.json')), st = CH.map(c => R.secs[c.id]); const out = {};
-  CH.forEach(c => { out[c.id] = { n: {}, x: {} }; });
-  (R._blocks || []).forEach(([pg, k, id]) => { let ci = -1; st.forEach((s, i) => { if (s && pg >= s) ci = i; }); if (ci < 0) return; const o = out[CH[ci].id];
-    if (k === 'n') o.n[id] = o.n[id] || pg; else if (k === 'x') { const m = id.match(/^c\d+-(.+)$/); if (m && !o.x[m[1]]) o.x[m[1]] = pg; } else if (!o[k]) o[k] = pg; });
-  return out; } catch (e) { return {}; } })();
+/* pages du manuel imprimé : content/pages3.json, écrit par make3.py à chaque fabrication du PDF élève (page de chaque notion, exercice, évaluation…) */
+const PAGES = (() => { try { return JSON.parse(rd('content/pages3.json')); } catch (e) { console.error('⚠ content/pages3.json absent : lancer python3 make3.py --eleve'); return {}; } })();
 /* correspondance exacte avec les manuels : pages du PDF élève (référence figée), pages du PDF professeur, numéros d’exercices, blocs « Pour garder la forme » */
 const REFS = (() => { try {
   const E = JSON.parse(rd('ref/eleve-ref.json')), N = JSON.parse(rd('ref/eleve.result.json')).num || {};
@@ -42,7 +37,7 @@ const REFS = (() => { try {
   let AX = {}; try { AX = JSON.parse(rd('build/calque.result.json'))._annexe || {}; } catch (e) { console.error('annexe absente : ' + e.message); } const annexe = {};
   Object.entries(AX).forEach(([id, pg]) => { const k = E.pages['x|' + id] ? 'x|' + id : /-dep$/.test(id) ? 'dep|' + id.replace(/-dep$/, '') : /-auto$/.test(id) ? 'auto|' + id.replace(/-auto$/, '') : 'det|' + id; annexe[k] = pg; });
   return { pages: E.pages, annexe, num: N, flash }; } catch (e) { console.error('réf. manuel absente : ' + e.message); return { pages: {}, annexe: {}, num: {}, flash: {} }; } })();
-const DATA = { version: '1.1 · novembre 2026', pdf: HASPDF ? PDF : '', pdfch: HASCH ? PDFCH : '', pdfccf: HASCCF ? PDFCCF : '', deco: DECO, pages: PAGES, ref: REFS, chapitres: CH.map(slim), ccf: CCF };
+const DATA = { version: '1.2 · décembre 2026', pdf: HASPDF ? PDF : '', pdfch: HASCH ? PDFCH : '', pdfccf: HASCCF ? PDFCCF : '', deco: DECO, pages: PAGES, ref: REFS, chapitres: CH.map(slim), ccf: CCF };
 
 /* l’appli n’affiche pas les réponses dans les pointillés : on vide les attributs data-a */
 const nb = t => t.replace(/>([^<]*)</g, (m, x) => '>' + x.replace(/(\d) (%|€)/g, '$1 $2') + '<');

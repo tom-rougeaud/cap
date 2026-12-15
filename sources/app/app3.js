@@ -1,5 +1,8 @@
 /* Maths · CAP — application (aucune donnée envoyée : tout reste sur l’appareil).
-   6 onglets par chapitre : Départ · Leçon · Méthodes · S’entraîner · Problèmes · S’évaluer (format du CCF). */
+   Auteur : Tom Rougeaud · code écrit avec Claude Sonnet 5.5 (Anthropic).
+   Chaque chapitre suit le manuel imprimé page par page : sommaire des pages, un écran par page (« Page 9 du manuel »),
+   mêmes exercices, mêmes numéros, mêmes nombres ; un encart dit à chaque fois de quoi il s’agit (leçon, exercice, évaluation…).
+   Ce qui n’est pas dans le manuel est rangé dans l’écran « hors manuel ». */
 (function () {
   'use strict';
   const DATA = JSON.parse(document.getElementById('mcv-data').textContent);
@@ -7,16 +10,24 @@
   const APP = 'mcvcap', VER = 'v1', KEY = k => `${APP}.${VER}.${k}`;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const PG = DATA.pages || {};
-  const pgChip = (c, k, id) => { const m = PG[c.id]; const v = m && (id == null ? m[k] : (m[k] || {})[id]); return v ? `<span class="pgref" title="Page du manuel imprimé">📖 p. ${v}</span>` : ''; };
+  /* ---------- pages du manuel imprimé (relevées à la fabrication du PDF : content/pages3.json) ---------- */
+  const PCH = (DATA.pages && DATA.pages.ch) || {};
+  const pagesOf = c => (PCH[c.id] || { pages: {} }).pages;
+  /* page du manuel où se trouve un élément : kind 'n' (notion), 'x' (exercice, id complet), 'op', 'dep', 'auto', 'job', 'point', 'ev' */
+  const findPg = (c, kind, id) => { const P = pagesOf(c); for (const p of Object.keys(P).map(Number).sort((a, b) => a - b)) if (P[p].some(it => it[0] === kind && (id == null || String(it[1]) === String(id)))) return p; return 0; };
+  const pgChip = (c, k, id) => { const v = findPg(c, k, k === 'x' ? c.id + '-' + id : id); return v ? `<span class="pgref" title="Page du manuel imprimé">📖 p. ${v}</span>` : ''; };
+  /* numéro d’exercice dans le manuel imprimé, par identifiant complet (« c1-m2 ») */
+  const NUMS = {}; Object.values(PCH).forEach(ch => Object.values(ch.pages).forEach(l => l.forEach(it => { if (it[0] === 'x' && it[2]) NUMS[it[1]] = it[2]; })));
   const CH = DATA.chapitres, byId = Object.fromEntries(CH.map(c => [c.id, c]));
   const rnd9 = () => Math.floor(Math.random() * 1e9);
+  /* nombres du manuel (même graine que la fabrication du PDF) ou nombres aléatoires (mode projection / différenciation) */
+  const alea = () => !!store.get('modeAlea', false);
   /* ---------- mêmes exercices que le manuel : tirage « du manuel » par défaut, autre tirage sur demande ---------- */
   const REFD = DATA.ref || { pages: {}, annexe: {}, num: {}, flash: {} };
   const PROFON = () => !!store.get('preferences', { texte: 1 }).prof;
   const pgK = key => { const v = REFD.pages[key], w = (REFD.annexe || {})[key];
     return (v ? `<span class="pgref" title="Page du manuel imprimé : la même dans le manuel élève et dans le manuel professeur">📖 p. ${v}</span>` : '') + (w ? `<span class="pgref pgprof" title="Détail des calculs : annexe du manuel professeur, page indiquée">🧮 annexe p. ${w}</span>` : ''); };
-  const numOf = (eid, d) => (REFD.num[eid] != null ? REFD.num[eid] : d);
+  const numOf = (eid, d) => (NUMS[eid] != null ? NUMS[eid] : d);
   const manBtn = (isMan, attr, labNew) => isMan ? `<span class="manb" title="Mêmes nombres que le manuel imprimé">📘 Données du manuel</span><button class="btn sm ghost" ${attr[0]}>🎲 ${labNew}</button>` : `<button class="btn sm ghost" ${attr[1]}>📘 Données du manuel</button><button class="btn sm ghost" ${attr[0]}>🎲 Autres données</button>`;
   const profBox = html => `<div class="profbox"><b>✔️ Corrigé</b>${html}</div>`;
 
@@ -58,22 +69,129 @@
     ${DATA.pdfch ? `<details class="dl3"><summary>📥 Télécharger le manuel chapitre par chapitre (PDF)</summary><ul>${CH.map(c => `<li><a href="${pdfOf(c)}" download>${c.icone} <b>Chapitre ${c.n}</b> · ${esc(c.titre)}</a></li>`).join('')}${DATA.pdfccf ? `<li><a href="${DATA.pdfccf}" download>🎓 <b>Les trois CCF blancs</b></a></li>` : ''}</ul><p class="small">Chaque PDF reprend les pages du manuel imprimé pour ce chapitre : leçons, calculs, exercices, problèmes et évaluation.</p></details>` : ''}`;
   }
 
-  /* ---------- chapitre ---------- */
-  const TABS = [['depart', '🚀 Départ'], ['notions', '📘 Notions'], ['methodes', '🧭 Méthodes'], ['problemes', '🧩 Problèmes'], ['evaluer', '🎯 S’évaluer']];
-  const ALIAS = { lecon: 'notions', entrainement: 'notions' };
+  /* ---------- le chapitre, dans l’ordre exact du manuel imprimé ----------
+     Une « page » de l’appli = une page du manuel (mêmes exercices, mêmes numéros, même ordre).
+     L’évaluation (2 pages dans le manuel) forme un seul écran, car elle se rend d’un seul coup. */
   const pdfOf = c => DATA.pdfch ? DATA.pdfch.replace('{n}', c.n) : '';
-  function chapter(c, tab) {
-    tab = ALIAS[tab] || tab; tab = TABS.some(t => t[0] === tab) ? tab : 'depart';
-    const head = `<section class="chead2 c-${c.col}"><a class="back" href="#/">← Chapitres</a><p class="ck">Chapitre ${c.n} · ${esc(c.dom)}</p><h1>${c.icone} ${esc(c.titre)}</h1><p class="sous">${esc(c.sous || '')}</p>
-      <p class="hbtns">${pdfOf(c) ? `<a class="btn ghost" href="${pdfOf(c)}" download>📄 PDF du chapitre</a>` : ''}<button class="btn ghost" data-sais>✅ Je sais faire</button></p><div class="saisbox" hidden>${saisList(c)}</div></section>
-      <nav class="tabs c-${c.col}" role="tablist">${TABS.map(([k, l]) => `<a role="tab" href="#/${c.id}/${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${l}</a>`).join('')}</nav>`;
-    let body = '';
-    if (tab === 'depart') body = departView(c);
-    if (tab === 'notions') body = notionsView(c);
-    if (tab === 'methodes') body = methodesView(c);
-    if (tab === 'problemes') body = `<p class="hint">Je lis tout l’énoncé, je surligne les données, je dis avec mes mots ce que je cherche. Puis je réponds question par question.</p>` + c.probs.map((p, i) => probCard(c, p, i + 1)).join('') + metierCard(c);
-    if (tab === 'evaluer') body = evalView(c);
-    return head + `<div class="tabbody">${body}</div>` + nextStep(c, tab);
+  const rawOf = (c, eid) => eid.slice(c.id.length + 1);                      // 'c1-m2' → 'm2'
+  const xKind = raw => /^m\d/.test(raw) ? 'm' : /^s\d/.test(raw) ? 's' : /^e\d/.test(raw) ? 'e' : 'p';   // mécanique, Scratch, exercice, problème
+  const exNum = (c, raw) => NUMS[c.id + '-' + raw] || '';
+  function steps(c) {
+    const P = pagesOf(c), out = [];
+    Object.keys(P).map(Number).sort((a, b) => a - b).forEach(p => {
+      const items = P[p], isEv = items.some(it => it[0] === 'ev' || it[0] === 'evx');
+      if (isEv) { const last = out[out.length - 1]; if (last && last.ev) last.to = p; else out.push({ p, to: p, ev: true, items }); }
+      else out.push({ p, to: p, items });
+    });
+    return out;
+  }
+  const pgTxt = st => st.to > st.p ? `${st.p}–${st.to}` : `${st.p}`;
+  /* icône et intitulé d’un élément d’une page du manuel */
+  function itemInfo(c, it) {
+    const [k, id, num] = it;
+    if (k === 'op') return ['🎬', 'Ouverture du chapitre'];
+    if (k === 'dep') return ['🚀', 'Point de départ'];
+    if (k === 'auto') return ['⚡', 'Automatismes · pour démarrer'];
+    if (k === 'n') return ['📘', `Notion ${id} · ${c.notions[+id - 1].titre}`];
+    if (k === 'x') { const raw = rawOf(c, id), t = xKind(raw);
+      if (t === 'm') { const m = mechSet(c, +raw.slice(1)); return ['🔧', `Exercice ${num} · Mécanique${m ? ' · ' + m.titre : ''}`]; }
+      if (t === 's') { const sx = (c.scratch || [])[+raw.slice(1) - 1]; return ['🐱', `Exercice ${num} · Je programme${sx ? ' · ' + sx.titre : ''}`]; }
+      if (t === 'p') { const p = findP(c, raw); return ['🧩', `Exercice ${num} · ${p ? p.titre : ''}`]; }
+      const e = c.entraine.find(x => x.id === raw); return ['✏️', `Exercice ${num} · ${e ? genOf(c, e).titre : ''}`]; }
+    if (k === 'job') return ['🧑‍🔧', 'Les maths dans un contexte professionnel'];
+    if (k === 'point') return ['✅', 'Je fais le point'];
+    return ['🎯', 'S’évaluer au format du CCF'];
+  }
+  /* éléments d’une page qui méritent une ligne dans le sommaire */
+  const listed = (c, st) => st.ev ? [['ev', '']] : st.items;
+  /* une page est « faite » quand tout ce qui s’y suit (notion vue, exercice réussi, évaluation tentée) est fait */
+  function itemDone(c, it) {
+    const [k, id] = it, p = prog()[c.id] || {};
+    if (k === 'dep') return !!(p.dep || {}).ok;
+    if (k === 'n') return !!(p['lc' + id] || {}).ok;
+    if (k === 'ev') return ((p.ev || {}).best) != null;
+    if (k === 'x') { const raw = rawOf(c, id); if (xKind(raw) === 'e' || xKind(raw) === 'p') return doneOf(c, raw); }
+    return null;                                                             // non suivi (mécanique, Scratch, intertitres)
+  }
+  function stepDone(c, st) { const r = (st.ev ? [['ev', '']] : st.items).map(it => itemDone(c, it)).filter(v => v != null); return r.length ? r.every(Boolean) : null; }
+  const lastPg = c => (store.get('dernierePage', {}) || {})[c.id];
+
+  /* en-tête du chapitre (sans onglets : le déroulé est celui du manuel) */
+  const chHead = c => `<section class="chead2 c-${c.col}"><a class="back" href="#/">← Chapitres</a><p class="ck">Chapitre ${c.n} · ${esc(c.dom)}</p><h1>${c.icone} ${esc(c.titre)}</h1><p class="sous">${esc(c.sous || '')}</p>
+      <p class="hbtns">${pdfOf(c) ? `<a class="btn ghost" href="${pdfOf(c)}" download>📄 PDF du chapitre</a>` : ''}<button class="btn ghost" data-sais>✅ Je sais faire</button></p><div class="saisbox" hidden>${saisList(c)}</div></section>`;
+
+  /* sommaire du chapitre : la liste des pages du manuel, dans l’ordre */
+  function overview(c) {
+    const S = steps(c); if (!S.length) return `<p class="panel">Le déroulé de ce chapitre n’est pas disponible.</p>`;
+    const lp = lastPg(c), go = lp && S.some(s => s.p === lp) ? lp : S[0].p, first = go === S[0].p;
+    const rows = S.map(st => { const d = stepDone(c, st);
+      return `<a class="pgrow c-${c.col}${d ? ' done' : ''}" href="#/${c.id}/p${st.p}"><span class="pgn"><small>page</small>${pgTxt(st)}</span><span class="pgl">${listed(c, st).map(it => { const [ic, t] = itemInfo(c, it); return `<span class="pgl1"><i>${ic}</i>${esc(t)}</span>`; }).join('')}</span><span class="pgd" aria-label="${d ? 'fait' : ''}">${d ? '✓' : '›'}</span></a>`; }).join('');
+    return `<div class="panel pgintro"><p><b>📖 L’appli suit le manuel imprimé, page par page.</b> Chaque écran porte le numéro de la page du manuel : <b>pages ${S[0].p} à ${S[S.length - 1].to}</b> pour ce chapitre. Même ordre, mêmes numéros d’exercices que sur le papier.</p><p><a class="btn big" href="#/${c.id}/p${go}">${first ? `▶ Commencer à la page ${S[0].p}` : `↩ Reprendre à la page ${go}`}</a></p></div>
+      <h2 class="etape">Les pages du chapitre ${c.n}</h2><nav class="pgl-list" aria-label="Pages du chapitre">${rows}</nav>
+      <h2 class="etape">Dans l’appli, en plus du manuel</h2><p class="small">Ces écrans n’existent pas dans le manuel imprimé : ils sont là pour aller plus loin.</p><p><a class="btn ghost" href="#/${c.id}/bonus">🧭 Méthode résolue, simulateur, mots à connaître</a> <a class="btn ghost" href="#/college">🔗 Ce que tu sais déjà</a></p>`;
+  }
+
+  /* encart « type de contenu » : dit à l’élève s’il est dans la leçon, la méthode, un exercice, l’évaluation… */
+  const KINDS = { op: ['k-ouv', '🎬', 'Ouverture du chapitre'], dep: ['k-dep', '🚀', 'Point de départ'], auto: ['k-dep', '⚡', 'Point de départ · automatismes'], n: ['k-lec', '📘', 'Leçon · découvrir, méthode pas à pas, retenir'], m: ['k-mec', '🔧', 'Entraînement · calculs'], e: ['k-exo', '✏️', 'Exercice'], s: ['k-pro', '🐱', 'Programmation'], p: ['k-pbm', '🧩', 'Problème'], fl: ['k-mec', '⚡', 'Pour garder la forme · calcul mental'], job: ['k-job', '🧑‍🔧', 'Métier'], point: ['k-bil', '✅', 'Bilan · je fais le point'], ev: ['k-eva', '🎯', 'Évaluation au format du CCF'], plus: ['k-pro', '🖥️', 'Dans l’appli seulement'] };
+  const kindOf = (c, it) => { const [k, id] = it; if (k !== 'x') return KINDS[k]; const raw = rawOf(c, id), t = xKind(raw);
+    if (t === 'p') { const p = findP(c, raw); return [KINDS.p[0], KINDS.p[1], KINDS.p[2] + (p ? (p.defi ? ' · défi' : ET[p.etape] ? ' · ' + ET[p.etape].toLowerCase() : '') : '')]; }
+    return KINDS[t]; };
+  const kindTag = (c, it, num) => { const t = kindOf(c, it); return t ? `<p class="kindtag ${t[0]}"><span aria-hidden="true">${t[1]}</span> ${t[2]}${num ? ` · n° ${num}` : ''}</p>` : ''; };
+  const keyOf = (c, it) => it[0] === 'x' ? 'x|' + it[1] : it[0] === 'n' ? 'n|' + c.id + '|' + it[1] : it[0] === 'dep' ? 'dep|' + c.id : it[0] === 'auto' ? 'auto|' + c.id : null;
+  const flashItem = (c, key) => { const h = flashApp(c, key); return h ? kindTag(c, ['fl', '']) + h : ''; };
+  function renderItem(c, it) { const h = renderItem0(c, it); return h ? kindTag(c, it, it[0] === 'x' ? it[2] : '') + h : h; }
+  function renderItem0(c, it) {
+    const [k, id] = it;
+    if (k === 'op') return openingApp(c);
+    if (k === 'dep') return depApp(c);
+    if (k === 'auto') return autoApp(c);
+    if (k === 'n') return leconArt(c, c.notions[+id - 1], +id - 1);
+    if (k === 'x') { const raw = rawOf(c, id), t = xKind(raw), n = +raw.slice(1);
+      if (t === 'm') return mechApp(c, n);
+      if (t === 's') return scratchCard(c, c.scratch[n - 1], n - 1);
+      if (t === 'p') return probCard(c, findP(c, raw), exNum(c, raw));
+      const e = c.entraine.find(x => x.id === raw); return trCard(c, e, c.entraine.indexOf(e)); }
+    if (k === 'job') return metierCard(c);
+    if (k === 'point') return `<article class="pt c-${c.col}"><div class="ex-h"><span class="num2">✅</span><span class="ex-t">Je fais le point</span></div><p class="cons">Je coche quand je sais faire seul(e). L’appli coche aussi cette liste au fil des réussites.</p>${saisList(c)}</article>`;
+    return '';
+  }
+  /* une page du manuel : bandeau fixe « Page X », puis ses éléments dans l’ordre */
+  function pageView(c, p) {
+    const S = steps(c), i = S.findIndex(s => p >= s.p && p <= s.to); if (i < 0) return overview(c);
+    const st = S[i], prev = S[i - 1], next = S[i + 1], mem = store.get('dernierePage', {}) || {}; mem[c.id] = st.p; store.set('dernierePage', mem);
+    const last = S[S.length - 1].to, first = S[0].p;
+    const bar = `<div class="pgbar c-${c.col}" role="navigation" aria-label="Page du manuel"><a class="pgb-s" href="${prev ? `#/${c.id}/p${prev.p}` : `#/${c.id}`}" aria-label="${prev ? 'Page précédente, page ' + prev.p : 'Sommaire du chapitre'}"><span aria-hidden="true">‹</span> ${prev ? 'p. ' + prev.p : 'Sommaire'}</a>
+      <a class="pgb-m" href="#/${c.id}" aria-label="Sommaire du chapitre"><b>📖 ${st.to > st.p ? 'Pages ' : 'Page '}${pgTxt(st)}</b><small>du manuel · chap. ${c.n} (p. ${first}–${last}) · ☰ sommaire</small></a>
+      <a class="pgb-s" href="${next ? `#/${c.id}/p${next.p}` : `#/${c.id}`}" aria-label="${next ? 'Page suivante, page ' + next.p : 'Fin du chapitre'}">${next ? 'p. ' + next.p : 'Fin'} <span aria-hidden="true">›</span></a></div>`;
+    /* blocs « Pour garder la forme » imprimés sur cette page : après l’élément qui les précède, ou en haut de page */
+    const fk = Object.keys(REFD.flash).filter(k => REFD.flash[k].chap === c.id && REFD.flash[k].pg >= st.p && REFD.flash[k].pg <= st.to), ks = st.items.map(it => keyOf(c, it));
+    const body = st.ev ? kindTag(c, ['ev', '']) + evalView(c)
+      : fk.filter(k => !ks.includes(k)).map(k => flashItem(c, k)).join('') + st.items.map((it, j) => renderItem(c, it) + (ks[j] && fk.includes(ks[j]) ? flashItem(c, ks[j]) : '')).join('');
+    const nav = `<nav class="nextstep c-${c.col}">${next ? `<p>Page suivante du manuel</p><a class="btn big" href="#/${c.id}/p${next.p}">Page ${next.p} · ${esc(itemInfo(c, listed(c, next)[0] || next.items[0])[1])} →</a>`
+      : `<p>Chapitre ${c.n} terminé ? Bravo !</p><a class="btn big" href="#/${c.id}">↺ Sommaire du chapitre</a>`}${prev ? `<p class="pgback"><a href="#/${c.id}/p${prev.p}">← Page ${prev.p}</a></p>` : ''}</nav>`
+      + (next ? '' : `<p class="chnav2">${c.n > 1 ? `<a href="#/${CH[c.n - 2].id}">← Chapitre ${c.n - 1}</a>` : '<span></span>'}${c.n < CH.length ? `<a href="#/${CH[c.n].id}">Chapitre ${c.n + 1} →</a>` : ''}</p>`);
+    const hasNb = !st.ev && (fk.length > 0 || st.items.some(it => ['dep', 'auto'].includes(it[0]) || (it[0] === 'x' && ['m', 'e'].includes(xKind(rawOf(c, it[1]))))));
+    const mode = hasNb ? `<p class="modebar" role="group" aria-label="Nombres des exercices"><span>Nombres :</span><button class="btn sm ${alea() ? 'ghost' : ''}" data-nombres="manuel" aria-pressed="${!alea()}">📖 Ceux du manuel</button><button class="btn sm ${alea() ? '' : 'ghost'}" data-nombres="alea" aria-pressed="${alea()}">🎲 Aléatoires</button></p>` : '';
+    return bar + mode + `<div class="tabbody pgbody">${body}</div>` + nav;
+  }
+  /* « hors manuel » : point de départ interactif (sauf chapitre 9), exercice résolu, simulateur, exercices en plus, mots à connaître, ce que tu sais déjà */
+  function bonusView(c) {
+    const inM = new Set(); Object.values(pagesOf(c)).forEach(l => l.forEach(it => { if (it[0] === 'x') inM.add(rawOf(c, it[1])); }));
+    const plusE = c.entraine.filter(e => !inM.has(e.id)), plusS = (c.scratch || []).map((sx, j) => [sx, j]).filter(([, j]) => !inM.has('s' + (j + 1))), plusP = c.probs.filter(p => !inM.has(p.id));
+    const extra = plusE.length || plusS.length || plusP.length ? `<h2 class="etape">✏️ Exercices en plus · dans l’appli seulement</h2>` + plusE.map(e => trCard(c, e, c.entraine.indexOf(e))).join('') + plusS.map(([sx, j]) => scratchCard(c, sx, c.entraine.length + j)).join('') + plusP.map((p, i) => probCard(c, p, i + 1)).join('') : '';
+    const dep = findPg(c, 'dep') ? '' : `<h2 class="etape">🚀 Point de départ interactif</h2>` + depApp(c);
+    return `<p class="hint">📎 <b>Hors manuel.</b> Ces écrans n’existent pas dans le manuel imprimé. Le déroulé du manuel, page par page, est dans <a href="#/${c.id}">le sommaire du chapitre</a>.</p>` + dep + methodesView(c) + extra + motsApp(c) + pontApp(c);
+  }
+  /* anciens liens (onglets) : ils mènent à la page du manuel qui convient */
+  function chapter(c, sub) {
+    const S = steps(c); let p = 0;
+    if (/^p\d+$/.test(sub || '')) p = +sub.slice(1);
+    else if (sub === 'bonus' || sub === 'methodes') return chHead(c) + bonusView(c);
+    else if (sub === 'depart') p = (S[0] || {}).p;
+    else if (sub === 'notions' || sub === 'lecon' || sub === 'entrainement') p = findPg(c, 'n', 1);
+    else if (sub === 'problemes') { p = findPg(c, 'x', c.id + '-' + ((c.probs[0] || {}).id)); if (!p) return chHead(c) + bonusView(c); }
+    else if (sub === 'evaluer') p = findPg(c, 'ev');
+    return chHead(c) + (p ? pageView(c, p) : overview(c));
   }
 
   /* ---------- « Ce que tu sais déjà » ---------- */
@@ -82,18 +200,18 @@
     + CH.map(c => `<article class="pontl c-${c.col}"><span class="card-n">${c.n}</span><div><h3><a href="#/${c.id}">${c.icone} ${esc(c.titre)}</a></h3><p class="small">S’appuie sur : ${c.pont.de.map(x => `${x.niv} · ${esc(x.titre)}`).join(' · ')}</p><p>➜ ${c.pont.fil}</p></div></article>`).join('');
 
   /* ---------- zone « Automatismes » : 5 questions flash, nouvelles à chaque tirage ---------- */
-  const AUTOS = {}, autoSeed = c => (AUTOS[c.id] != null ? AUTOS[c.id] : fnv(c.id + '-auto'));
+  const AUTOS = {}, autoSeed = c => { if (AUTOS[c.id] == null && alea()) AUTOS[c.id] = rnd9(); return AUTOS[c.id] != null ? AUTOS[c.id] : fnv(c.id + '-auto'); };
   const FSEED = {}, FPOOL = {};
-  const flashPool = c => { if (FPOOL[c.id]) return FPOOL[c.id]; const g = window.MCVA.gen, gf = window.MCVA.genF, au = g(c.id, fnv(c.id + '-auto'), 10); return (FPOOL[c.id] = [1, 2, 3, 4, 5, 6, 7, 8].flatMap(k => gf(c.id, fnv(c.id + '-flash' + k), 40)).filter((q, i, a) => !au.some(z => z.t === q.t) && a.findIndex(z => z.t === q.t) === i).slice(0, 130)); };
-  const flashQs = (c, key) => { const R = REFD.flash[key]; if (!R) return []; if (FSEED[key] == null) { const pl = flashPool(c); return R.idx.map(i => pl[i]).filter(Boolean); } return window.MCVA.genF(c.id, FSEED[key], 40).filter((q, i, a) => a.findIndex(z => z.t === q.t) === i).slice(0, R.idx.length); };
-  const quizQs = card => card.dataset.fk ? flashQs(byId[card.dataset.c], card.dataset.fk) : window.MCVA.gen(card.dataset.c, autoSeed(byId[card.dataset.c]), 10);
+  const flashPool = c => { if (FPOOL[c.id]) return FPOOL[c.id]; const g = window.MCVA.genPrev, gf = window.MCVA.genF, au = g(c.id, fnv(c.id + '-auto'), 10);   /* même réserve que gen3.js : sans les questions de l’encart « Automatismes » */ return (FPOOL[c.id] = [1, 2, 3, 4, 5, 6, 7, 8].flatMap(k => gf(c.id, fnv(c.id + '-flash' + k), 40)).filter((q, i, a) => !au.some(z => z.t === q.t) && a.findIndex(z => z.t === q.t) === i).slice(0, 130)); };
+  const flashQs = (c, key) => { const R = REFD.flash[key]; if (!R) return []; if (FSEED[key] == null && alea()) FSEED[key] = rnd9(); if (FSEED[key] == null) { const pl = flashPool(c); return R.idx.map(i => pl[i]).filter(Boolean); } return window.MCVA.genF(c.id, FSEED[key], 40).filter((q, i, a) => a.findIndex(z => z.t === q.t) === i).slice(0, R.idx.length); };
+  const quizQs = card => card.dataset.fk ? flashQs(byId[card.dataset.c], card.dataset.fk) : window.MCVA.genPrev(card.dataset.c, autoSeed(byId[card.dataset.c]), 10);
   const quizCard = (c, qs, o) => `<article class="auto${o.fk ? ' flashc' : ''} c-${c.col}" data-c="${c.id}"${o.fk ? ` data-fk="${o.fk}"` : ''}><div class="ex-h"><span class="num2">⚡</span><span class="ex-t">${o.titre}</span>${pgK(o.pk)}<span class="manbar">${o.btn}</span></div><p class="cons">${o.cons}</p><ol class="auto-q">${qs.map((q, j) => `<li class="aq" data-j="${j}"><p>${q.t}</p>${q.choices ? `<span class="chs">${q.choices.map((ch, k) => `<button class="ch" data-ak="${k}">${ch}</button>`).join('')}</span>` : `<input class="inp" inputmode="decimal" autocomplete="off" aria-label="Réponse ${j + 1}">`}<span class="afb" aria-live="polite"></span></li>`).join('')}</ol><div class="ex-act"><button class="btn" data-auto-check>Vérifier</button><span class="score"></span></div>${PROFON() ? profBox(`<ol class="pbl">${qs.map(q => `<li>${q.x || q.a}</li>`).join('')}</ol>`) : ''}</article>`;
-  const autoApp = c => { if (!window.MCVA) return ''; return quizCard(c, window.MCVA.gen(c.id, autoSeed(c), 10), { pk: 'auto|' + c.id, titre: 'Automatismes du CCF · 10 minutes, sans calculatrice', cons: 'Comme la partie 1 du CCF : les automatismes du chapitre, puis d’autres automatismes. Réponds de tête, puis vérifie.', btn: manBtn(AUTOS[c.id] == null, ['data-auto-new', 'data-auto-man'], 'Autres questions') }); };
-  const flashApp = (c, key) => { if (!window.MCVA || !REFD.flash[key] || REFD.flash[key].chap !== c.id) return ''; return quizCard(c, flashQs(c, key), { fk: key, pk: key, titre: 'Pour garder la forme · automatismes', cons: 'Quelques questions de tête, sans calculatrice, pour garder les automatismes en forme.', btn: manBtn(FSEED[key] == null, ['data-fl-new', 'data-fl-man'], 'Autres questions') }); };
+  const autoApp = c => { if (!window.MCVA) return ''; const qs = window.MCVA.genPrev(c.id, autoSeed(c), 10); return quizCard(c, qs, { pk: 'auto|' + c.id, titre: 'Automatismes · pour démarrer · 10 minutes, sans calculatrice', cons: 'Dix questions sur ce que tu sais déjà, comme dans le manuel. Réponds de tête, puis vérifie.', btn: manBtn(AUTOS[c.id] == null, ['data-auto-new', 'data-auto-man'], 'Autres questions') }); };
+  const flashApp = (c, key) => { if (!window.MCVA || !REFD.flash[key] || REFD.flash[key].chap !== c.id) return ''; const qs = flashQs(c, key); return quizCard(c, qs, { fk: key, pk: key, titre: 'Pour garder la forme · automatismes', cons: 'Quelques questions de tête, sans calculatrice, pour garder les automatismes en forme.', btn: manBtn(FSEED[key] == null, ['data-fl-new', 'data-fl-man'], 'Autres questions') }); };
   /* ---------- « Mécanique » : quatre petits calculs sans contexte pour chaque notion ---------- */
   const fnv = t => { let h = 2166136261; for (const ch of t) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   const MSEED = {};
-  const mechSet = (c, n) => { const k = c.id + '.' + n; if (!(window.MCVT && window.MCVT.MECH && window.MCVT.MECH[k])) return null; return window.MCVT.mech(c.id, n, MSEED[k] != null ? MSEED[k] : fnv(`${c.id}-m${n}`)); };
+  const mechSet = (c, n) => { const k = c.id + '.' + n; if (!(window.MCVT && window.MCVT.MECH && window.MCVT.MECH[k])) return null; if (MSEED[k] == null && alea()) MSEED[k] = rnd9(); return window.MCVT.mech(c.id, n, MSEED[k] != null ? MSEED[k] : fnv(`${c.id}-m${n}`)); };
   const mechApp = (c, n) => { const m = mechSet(c, n); if (!m) return '';
     return `<article class="mech3 c-${c.col}" data-c="${c.id}" data-n="${n}"><div class="ex-h"><span class="num2">${numOf(c.id + '-m' + n, '')}</span><span class="mech-b">🔧 Mécanique</span><span class="ex-t">${m.titre}</span><span class="lcref">notion ${n}</span>${pgK('x|' + c.id + '-m' + n)}<span class="manbar">${manBtn(MSEED[c.id + '.' + n] == null, ['data-mech-new', 'data-mech-man'], 'Autres calculs')}</span></div><p class="cons">${m.consigne}</p><ol class="mech-l">${m.items.map((it, j) => `<li class="mq3" data-j="${j}"><span class="mq"><b>${it.k}.</b> ${it.t}</span><input class="inp" autocomplete="off" aria-label="Réponse ${it.k}" placeholder="ma réponse"><span class="mfb" aria-live="polite"></span></li>`).join('')}</ol><div class="ex-act"><button class="btn" data-mech-check>✔️ Je vérifie</button><span class="score"></span></div>${PROFON() ? profBox(`<ul class="pbl pk">${m.items.map(it => `<li><b>${it.k}.</b> ${it.x || it.a}</li>`).join('')}</ul>`) : ''}</article>`; };
   const mnorm = x => String(x).toLowerCase().replace(/<[^>]*>/g, '').replace(/[−–]/g, '-').replace(/[x*·]/g, '×').replace(/\^(-?\d+)/g, (m, e) => e.replace(/-/, '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d])).replace(/[\s  .;,:]/g, '');
@@ -123,18 +241,21 @@
       li.classList.toggle('ok', good); li.classList.toggle('ko', !good); $('.afb', li).innerHTML = good ? '✅' : `❌ <span class="sol">${q.a}</span>`; if (good) ok++; });
     $('.score', card).textContent = `${ok} / ${qs.length}`; });
   window.MCVAFL = (cid, key) => flashQs(byId[cid], key);
-  window.MCVAUTO = cid => window.MCVA.gen(cid, autoSeed(byId[cid]), 10);
+  window.MCVAUTO = cid => window.MCVA.genPrev(cid, autoSeed(byId[cid]), 10);
 
-  /* ---------- 1. départ : la référence, puis un document interactif ---------- */
+  /* ---------- 1. ouverture du chapitre (la référence), puis le point de départ : un document interactif ---------- */
   let DEP = null; const DEPSEED = {};
-  function departView(c) {
+  /* ouverture du chapitre : la référence de pop culture, la question, le plan, les objectifs */
+  const openingApp = c => `<article class="au3 c-${c.col}"><div class="au3-sc">${c.scene}</div><div class="au3-t"><p class="au3-k">🎬 La référence <span class="mt-r">${c.metier.roles.map(r => `<span>${r}</span>`).join('')}</span></p><p>${c.travail.question}</p><p class="small">${c.metier.txt}</p><div class="plan">${c.parties.map((p, k) => `<p class="plan-p"><span class="plan-l">${'ABCDE'[k]}</span><span><b>${p.t}</b><br><small>${p.n.map(j => `${j}. ${c.notions[j - 1].titre}`).join(' · ')}</small></span></p>`).join('')}</div><ul class="objs">${c.objectifs.map(o => `<li>🎯 ${o}</li>`).join('')}</ul></div></article>`;
+  /* point de départ : un document, des questions (dans le manuel pour le chapitre 9 ; pour les autres, écran « hors manuel ») */
+  function depApp(c) {
+    if (DEPSEED[c.id] == null && alea()) DEPSEED[c.id] = rnd9();
     const seed = DEPSEED[c.id] != null ? DEPSEED[c.id] : fnv(c.id + '-dep'), d = TR.dep(c.depart, seed);
     DEP = { c, d, got: {} };
-    return `<article class="au3 c-${c.col}"><div class="au3-sc">${c.scene}</div><div class="au3-t"><p class="au3-k">🎬 La référence <span class="mt-r">${c.metier.roles.map(r => `<span>${r}</span>`).join('')}</span></p><p>${c.travail.question}</p><p class="small">${c.metier.txt}</p><div class="plan">${c.parties.map((p, k) => `<p class="plan-p"><span class="plan-l">${'ABCDE'[k]}</span><span><b>${p.t}</b><br><small>${p.n.map(j => `${j}. ${c.notions[j - 1].titre}`).join(' · ')}</small></span></p>`).join('')}</div><ul class="objs">${c.objectifs.map(o => `<li>🎯 ${o}</li>`).join('')}</ul></div></article>${pontApp(c)}
-      <article class="dep c-${c.col}" id="dep"><div class="ex-h"><span class="num2">🚀</span><span class="ex-t">Point de départ · ${d.titre}</span>${pgK('dep|' + c.id)}<span class="manbar">${manBtn(DEPSEED[c.id] == null, ['data-newdep', 'data-mandep'], 'Autre document')}</span></div>
+    return `<article class="dep c-${c.col}" id="dep"><div class="ex-h"><span class="num2">🚀</span><span class="ex-t">Point de départ · ${d.titre}</span>${pgK('dep|' + c.id)}<span class="manbar">${manBtn(DEPSEED[c.id] == null, ['data-newdep', 'data-mandep'], 'Autre document')}</span></div>
       <p class="cons">Lis le document, puis réponds. ${d.qs.some(q => q.kind === 'tap') || d.qs.some(q => q.kind === 'qcm' && hasCells(d, q)) ? 'Pour certaines questions, <b>touche directement le document</b>.' : ''}</p>
       <div class="dep-g"><div class="dep-doc" id="dep-doc">${d.doc}</div><ol class="dep-q">${d.qs.map((q, j) => `<li class="dq" data-j="${j}"><p>${q.t}</p>${q.kind === 'tap' ? `<p class="tapme">👆 Touche la bonne case du tableau.</p>` : q.kind === 'qcm' ? `<span class="chs">${q.choices.map((ch, k) => `<button class="ch" data-dk="${k}">${ch}</button>`).join('')}</span>${hasCells(d, q) ? '<p class="tapme small">… ou touche le document.</p>' : ''}` : `<span class="qa-r"><input class="inp" inputmode="decimal" autocomplete="off" aria-label="Réponse ${j + 1}"><button class="btn sm" data-dv>Vérifier</button></span>`}<p class="qa-fb" aria-live="polite"></p></li>`).join('')}</ul></div>
-      <p class="score" id="dep-score"></p>${PROFON() ? profBox(`<ul class="pbl pk">${d.qs.map((q, j) => `<li><b>${j + 1}.</b> ${q.x || q.a}</li>`).join('')}</ul>`) : ''}</article>${flashApp(c, 'dep|' + c.id)}`;
+      <p class="score" id="dep-score"></p>${PROFON() ? profBox(`<ul class="pbl pk">${d.qs.map((q, j) => `<li><b>${j + 1}.</b> ${q.x || q.a}</li>`).join('')}</ul>`) : ''}</article>`;
   }
   const hasCells = (d, q) => q.kind === 'qcm' && q.choices.every((_, k) => d.doc.includes(`data-cell="${k}"`));
   let depActive = 0;
@@ -151,31 +272,12 @@
   /* une notion = sa leçon pas à pas, puis ses exercices : on traite notion après notion, comme dans le manuel imprimé */
   const leconArt = (c, nt, i) => `<article class="nt c-${c.col}" id="nt${i + 1}" data-t="1" data-c="${c.id}" data-i="${i + 1}"><p class="nt-k">Chapitre ${c.n} · ${esc(c.titre)} · notion ${i + 1} sur ${c.notions.length} ${pgChip(c, 'n', i + 1)}</p><div class="lc-h"><span class="lc-n">${i + 1}</span><span>${nt.titre}</span></div>
       <div class="tp tp-decouvre"><span class="t3">🔎 Je découvre</span>${sayBtn(`#nt${i + 1} .tp-decouvre p`)}<div class="tp-dg"><p>${nt.decouvre.txt}</p><div class="tp-img">${nt.decouvre.img}</div></div><p class="small">Prends le temps de chercher : qu’est-ce qu’on te demande ? Quel calcul essayer ?</p></div>
-      <div class="tp tp-methode" hidden><span class="t3">🧭 La méthode, pas à pas</span><button class="btn sm ghost replay" data-replay-vis>▶ Rejouer</button><ol class="mth">${nt.methode.map(m => `<li><div>${m}</div></li>`).join('')}</ul>${nt.vois}</div>
+      <div class="tp tp-methode" hidden><span class="t3">🧭 La méthode, pas à pas</span><button class="btn sm ghost replay" data-replay-vis>▶ Rejouer</button><ol class="mth">${nt.methode.map(m => `<li><div>${m}</div></li>`).join('')}</ol>${nt.vois}</div>
       <div class="tp tp-solution" hidden><div class="sol3"><span class="t3">✅ La solution</span>${nt.solution}</div></div>
       <div class="tp tp-retiens" hidden><div class="lc-r"><span class="lc-t">📌 Je retiens</span>${nt.retiens}</div><div class="att">⚠️ <b>Attention</b> · ${nt.attention}</div></div>
       <div class="tp tp-amoi" hidden><span class="t3">✏️ À moi</span><ol class="amoi">${nt.amoi.map(([q, a], k) => `<li><p>${q}</p><p class="qa-r"><input class="inp" autocomplete="off" aria-label="Ma réponse ${k + 1}" placeholder="ma réponse"><button class="btn sm ghost" data-amoi="${k}">Voir la réponse</button></p><p class="amoi-a" hidden>💬 ${a}</p></li>`).join('')}</ol></div>
       <div class="ex-act"><button class="btn" data-temps="${i + 1}">${TEMPS[1][1]} ▶</button><button class="btn ghost" data-tout="${i + 1}">Tout afficher</button><span class="tpc">1 / 5</span></div></article>`;
-  function notionsView(c) {
-    const N = c.notions.length, lcOf = lc => (lc >= 1 && lc <= N ? lc : N);
-    const ex = n => c.entraine.map((e, i) => [e, i]).filter(([e]) => lcOf(+e.lc) === n);
-    const sc = n => (c.scratch || []).map((sx, j) => [sx, j]).filter(([sx]) => lcOf(+sx.lc) === n);
-    const blocks = c.notions.map((nt, i) => {
-      const n = i + 1, es = ex(n), ss = sc(n);
-      const exh = es.length || ss.length ? `<div class="nx-h c-${c.col}"><span class="nx-t">✏️ Je m’entraîne · notion ${n}</span><span class="nx-s">${es.length + ss.length} exercice${es.length + ss.length > 1 ? 's' : ''}</span></div>` : '';
-      const nxt = n < N ? `<a class="btn ghost nx-next" href="#nt${n + 1}" data-goto="nt${n + 1}"><span>Notion ${n + 1} : ${c.notions[n].titre} ↓</span></a>` : '';
-      return leconArt(c, nt, i) + flashApp(c, 'n|' + c.id + '|' + n) + mechApp(c, n) + flashApp(c, 'x|' + c.id + '-m' + n) + exh + es.map(([e, k]) => trCard(c, e, k) + flashApp(c, 'x|' + c.id + '-' + e.id)).join('') + ss.map(([sx, j]) => scratchCard(c, sx, c.entraine.length + j)).join('') + (nxt ? `<p class="nx-nav">${nxt}</p>` : '');
-    }).join('');
-    const mots = `<article class="mk c-${c.col}"><div class="lc-h"><span class="lc-n">🔤</span>Les mots à connaître</div><table class="tbl mkt3"><tr><th>Le mot</th><th>Ce que ça veut dire</th><th>En exemple</th></tr>${c.mots.map(r => `<tr><td class="mk-w">${r[0]}</td><td>${r[1]}</td><td class="mk-x">« ${r[2]} »</td></tr>`).join('')}</table></article>`;
-    return `<p class="hint">On avance notion après notion : je lis la question, je découvre la méthode étape par étape, puis je m’entraîne tout de suite sur cette notion. Le numéro 📖 indique la page du manuel imprimé.</p>` + blocks + autoApp(c) + mots;
-  }
-  /* à la fin d’un onglet : on propose l’étape suivante du chapitre, pas le chapitre suivant */
-  function nextStep(c, tab) {
-    const k = TABS.findIndex(t => t[0] === tab), nx = TABS[k + 1];
-    const chap = `<p class="chnav2">${c.n > 1 ? `<a href="#/${CH[c.n - 2].id}">← Chapitre ${c.n - 1}</a>` : '<span></span>'}${c.n < CH.length ? `<a href="#/${CH[c.n].id}">Chapitre ${c.n + 1} →</a>` : ''}</p>`;
-    if (nx) return `<nav class="nextstep c-${c.col}"><p>Étape suivante du chapitre</p><a class="btn big" href="#/${c.id}/${nx[0]}">${nx[1]} →</a></nav>`;
-    return `<nav class="nextstep c-${c.col}"><p>Chapitre ${c.n} terminé ? Bravo !</p><a class="btn big" href="#/${c.id}/depart">↺ Revoir le chapitre</a></nav>${chap}`;
-  }
+  const motsApp = c => `<article class="mk c-${c.col}"><div class="lc-h"><span class="lc-n">🔤</span>Les mots à connaître</div><table class="tbl mkt3"><tr><th>Le mot</th><th>Ce que ça veut dire</th><th>En exemple</th></tr>${c.mots.map(r => `<tr><td class="mk-w">${r[0]}</td><td>${r[1]}</td><td class="mk-x">« ${r[2]} »</td></tr>`).join('')}</table></article>`;
   function showTemps(art, all) {
     const tps = $$('.tp', art), N = TEMPS.length, n = all ? N : Math.min(N, (+art.dataset.t || 1) + 1);
     tps.forEach((tp, k) => { if (k < n && tp.hidden) { tp.hidden = false; if (tp.classList.contains('tp-methode')) playVis(tp); } });
@@ -210,7 +312,7 @@
 
   /* ---------- 4. s’entraîner : supports visuels générés ---------- */
   const SEEDS = {}, TRMAN = {};
-  const genOf = (c, e) => { const k = c.id + e.id; if (SEEDS[k] == null) { SEEDS[k] = fnv(c.id + '-' + e.id); TRMAN[k] = true; } return TR.tr(e.gen, SEEDS[k]); };
+  const genOf = (c, e) => { const k = c.id + e.id; if (SEEDS[k] == null) { if (alea()) SEEDS[k] = rnd9(); else { SEEDS[k] = fnv(c.id + '-' + e.id); TRMAN[k] = true; } } return TR.tr(e.gen, SEEDS[k]); };
   const nivB = e => e.niv ? `<span class="niv niv-${e.niv > 0 ? 'd' : 'a'}">${e.niv > 0 ? '🚀 Défi' : '🌱 Guidé'}</span>` : '';
   const nivNote = (e, n) => `<p class="niv-n">${e.niv > 0 ? `Tu as réussi l’exercice ${n} ? Voici le même thème, avec un défi en plus.` : `Si l’exercice ${n} te résiste, commence ici : même thème, nombres plus simples, début déjà fait.`}</p>`;
   function trCard(c, e, i) {
@@ -265,7 +367,7 @@
   const findP = (c, id) => c.probs.find(x => x.id === id);
   function probCard(c, p, num, plus) {
     const st = (prog()[c.id] || {})[p.id] || {};
-    return `${p.bulle && !plus ? `<div class="bulle2"><span>💬</span><p>${p.bulle}</p></div>` : ''}<article class="pb c-${c.col}${p.cls === 'bac' ? ' bac' : ''}" id="ex-${p.id}" data-c="${c.id}" data-p="${p.id}"${plus ? ' data-plus="1"' : ''} data-h="0"><div class="ex-h"><span class="num2">${plus ? num : (REFD.num[c.id + '-' + p.id] != null ? REFD.num[c.id + '-' + p.id] : '＋')}</span>${p.defi ? `<span class="defi">🏔️ Défi · ${p.defi} étapes</span>` : `<span class="et3b">${ET[p.etape] || 'Problème'}</span>`}<span class="ex-t">${p.titre}</span>${plus ? pgChip(c, 'x', p.id) : (pgK('x|' + c.id + '-' + p.id) || '<span class="pgref pgapp" title="Ce problème n’est pas imprimé dans le manuel">🖥️ application seulement</span>')}${st.fait ? '<span class="best">✓ fait</span>' : ''}${sayBtn('#st-' + p.id)}</div>
+    return `${p.bulle && !plus ? `<div class="bulle2"><span>💬</span><p>${p.bulle}</p></div>` : ''}<article class="pb c-${c.col}${p.cls === 'bac' ? ' bac' : ''}" id="ex-${p.id}" data-c="${c.id}" data-p="${p.id}"${plus ? ' data-plus="1"' : ''} data-h="0"><div class="ex-h"><span class="num2">${plus ? num : numOf(c.id + '-' + p.id, '＋')}</span>${p.defi ? `<span class="defi">🏔️ Défi · ${p.defi} étapes</span>` : `<span class="et3b">${ET[p.etape] || 'Problème'}</span>`}<span class="ex-t">${p.titre}</span>${plus ? pgChip(c, 'x', p.id) : (pgK('x|' + c.id + '-' + p.id) || '<span class="pgref pgapp" title="Ce problème n’est pas imprimé dans le manuel">🖥️ application seulement</span>')}${st.fait ? '<span class="best">✓ fait</span>' : ''}${sayBtn('#st-' + p.id)}</div>
       ${p.cls === 'bac' ? '<p class="bacline">🎓 Comme au CCF : consignes à l’infinitif.</p>' : ''}<div class="stmt" id="st-${p.id}">${p.intro}</div>
       <div class="ans2">${p.seq.map(s => s.x != null ? `<div class="qx">${s.x}</div>` : qaBlock(p.qs[s.q], s.q, p.etape === 4 || p.defi)).join('')}${p.outro ? `<div class="qx">${p.outro}</div>` : ''}</div>
       ${p.autravail ? `<p class="autr2"><span class="cp2 cp-${p.autravail.comp}">${CPS[p.autravail.comp]}</span> 🧑‍🔧 <b>Dans un métier, cela sert à</b> ${p.autravail.txt}</p>` : ''}
@@ -353,7 +455,7 @@
     <div class="panel"><p><button class="btn" data-export>⬇️ Exporter ma progression</button></p><p><label class="btn ghost">⬆️ Importer un fichier<input type="file" accept="application/json" data-import hidden></label></p><p><button class="btn danger" data-clear>🗑️ Effacer ma progression</button></p><p class="small">Format : fichier JSON « maths-cap-progression ». Rien n’est envoyé sur Internet.</p></div>
     <div class="panel"><h3>👩‍🏫 Mode professeur(e)</h3><p class="small">Affiche les corrigés (en rouge) sous chaque exercice et, à côté de la page du manuel (la même chez l’élève et chez le professeur), la page de l’annexe « détail des calculs » du manuel professeur. À utiliser pour projeter au tableau : désactive-le avant de projeter aux élèves.</p><p><button class="btn ghost" data-prof aria-pressed="false">👩‍🏫 Activer / désactiver</button></p></div>
     <div class="panel"><h3>Taille du texte</h3><p><button class="btn ghost" data-size="1">Normale</button> <button class="btn ghost" data-size="1.15">Grande</button> <button class="btn ghost" data-size="1.3">Très grande</button></p></div>`;
-  const apropos = () => `<section class="chead2 c-brand"><a class="back" href="#/">← Accueil</a><h1>À propos</h1></section><div class="panel prose"><p><b>Maths · CAP</b> accompagne le manuel du même nom, pour les élèves de CAP, en première comme en deuxième année.</p><p>Il suit le programme de mathématiques des classes préparant au CAP (Bulletin officiel de l’éducation nationale, numéro spécial n° 5 du 11 avril 2019) : statistique et probabilités, proportionnalité, pourcentages, équations, fonctions, puis, selon le groupement, les calculs commerciaux et financiers (groupement 2) ou la géométrie (groupement 1). Les cinq compétences (s’approprier, analyser, réaliser, valider, communiquer) sont évaluées sur quatre degrés de maîtrise.</p><p>Chaque chapitre part d’une scène de pop culture : un document à lire (Départ), une leçon où chaque notion suit le même chemin (je découvre, la méthode, la solution, je retiens, à moi), un exercice résolu puis le même à compléter (Méthodes), des petits calculs sans contexte (« Je m’entraîne à la mécanique ») et des exercices à support visuel qui changent à chaque essai dans l’appli, avec une version guidée 🌱 et une version défi 🚀 de chaque exercice (S’entraîner), un problème « vers le CCF » avec le métier derrière la scène, et une évaluation au format du CCF notée sur 10. Trois CCF blancs chronométrés complètent l’ensemble. Le manuel imprimé reprend le même contenu en 156 pages : dans l’appli, les chiffres changent à chaque essai, et la rubrique « Données du manuel » redonne ceux du manuel pour comparer avec les corrigés.</p><p><b>Données réelles</b>, sourcées dans chaque document : Wikipédia (épisodes des Simpson, statue de l’Unicorn Gundam), CNC (entrées au cinéma en 2025), FDJ et La finance pour tous (Loto et EuroMillions), World Athletics et IAAF (100 m de Usain Bolt, Berlin 2009), Dig Minecraft (recette du bloc de fer), JeChange et centre d’aide Netflix (tarifs), Fiducial (taux de TVA), IFAB (lois du jeu). Quelques simulations de dés ont été faites pour ce manuel : elles sont reproductibles et signalées comme telles. Les personnages et les logos ne sont jamais dessinés : seuls les chiffres comptent. Tout le reste (boutiques, clubs, prix, enquêtes) est inventé pour les exercices.</p><p><b>Auteur</b> : Tom Rougeaud. Contenu et application sous licence <b>CC BY-NC 4.0</b> : réutilisation libre, sans usage commercial, en citant l’auteur.</p><p class="small">Version ${DATA.version}.</p></div>`;
+  const apropos = () => `<section class="chead2 c-brand"><a class="back" href="#/">← Accueil</a><h1>À propos</h1></section><div class="panel prose"><p><b>Maths · CAP</b> accompagne le manuel du même nom, pour les élèves de CAP, en première comme en deuxième année.</p><p>Il suit le programme de mathématiques des classes préparant au CAP (Bulletin officiel de l’éducation nationale, numéro spécial n° 5 du 11 avril 2019) : statistique et probabilités, proportionnalité, pourcentages, équations, fonctions, puis, selon le groupement, les calculs commerciaux et financiers (groupement 2) ou la géométrie (groupement 1). Les cinq compétences (s’approprier, analyser, réaliser, valider, communiquer) sont évaluées sur quatre degrés de maîtrise.</p><p>L’appli suit le manuel page par page : chaque écran porte le numéro de la page du manuel, avec les mêmes exercices, les mêmes numéros et les mêmes nombres, et un encart indique s’il s’agit de la leçon, d’un exercice, d’un problème ou de l’évaluation. Chaque chapitre part d’une scène de pop culture : un document à lire (Départ), une leçon où chaque notion suit le même chemin (je découvre, la méthode, la solution, je retiens, à moi), un exercice résolu puis le même à compléter (Méthodes), des petits calculs sans contexte (« Je m’entraîne à la mécanique ») et des exercices à support visuel qui changent à chaque essai dans l’appli, avec une version guidée 🌱 et une version défi 🚀 de chaque exercice (S’entraîner), un problème « vers le CCF » avec le métier derrière la scène, et une évaluation au format du CCF notée sur 10. Trois CCF blancs chronométrés complètent l’ensemble. Le manuel imprimé reprend le même contenu en 156 pages : dans l’appli, les nombres sont ceux du manuel par défaut ; le bouton « Aléatoires » les change à chaque essai, pour projeter ou différencier.</p><p><b>Données réelles</b>, sourcées dans chaque document : Wikipédia (épisodes des Simpson, statue de l’Unicorn Gundam), CNC (entrées au cinéma en 2025), FDJ et La finance pour tous (Loto et EuroMillions), World Athletics et IAAF (100 m de Usain Bolt, Berlin 2009), Dig Minecraft (recette du bloc de fer), JeChange et centre d’aide Netflix (tarifs), Fiducial (taux de TVA), IFAB (lois du jeu). Quelques simulations de dés ont été faites pour ce manuel : elles sont reproductibles et signalées comme telles. Les personnages et les logos ne sont jamais dessinés : seuls les chiffres comptent. Tout le reste (boutiques, clubs, prix, enquêtes) est inventé pour les exercices.</p><p><b>Auteur</b> : Tom Rougeaud. Contenu et application sous licence <b>CC BY-NC 4.0</b> : réutilisation libre, sans usage commercial, en citant l’auteur.</p><p class="small">Version ${DATA.version}.</p></div>`;
   const confid = () => `<section class="chead2 c-brand"><a class="back" href="#/">← Accueil</a><h1>Confidentialité</h1></section><div class="panel prose"><p><b>Aucune donnée personnelle n’est collectée.</b> Pas de compte, pas de cookie, pas de traceur, pas de publicité, pas de police ou de script chargé depuis un autre site.</p><p>Ta progression (notions vues, exercices réussis, problèmes terminés, meilleures notes aux évaluations et aux CCF blancs, taille du texte) est enregistrée uniquement dans la mémoire de ton navigateur (stockage local), sous des clés commençant par « mcvcap.v1. ». Elle ne quitte jamais ton appareil.</p><p>La lecture à voix haute utilise la voix installée sur ton appareil ; selon le système, elle peut fonctionner sans connexion.</p><p>Si tu installes l’appli sur ton écran d’accueil, ton navigateur garde sur ton appareil une copie des fichiers de ce site pour qu’elle s’ouvre aussi sans connexion. Ton choix « Plus tard » est mémorisé au même endroit que ta progression.</p><p>Tu peux à tout moment exporter ou effacer ces données depuis la page <a href="#/donnees">Mes données</a>. Effacer les données du site dans ton navigateur produit le même effet.</p></div>`;
 
   /* ---------- routeur ---------- */
@@ -391,12 +493,13 @@
     const t = e.target.closest('button, [data-say]'); if (!t) return;
     if (t.dataset.gmode) { GLO.mode = t.dataset.gmode; $$('[data-gmode]').forEach(b => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); $('#glo-list').innerHTML = gloList(); return; }
     if (t.dataset.say) { const el = $(t.dataset.say); if (el) { const cl = el.cloneNode(true); cl.querySelectorAll('.kx').forEach(k => k.replaceWith(' ' + (k.dataset.t || '') + ' ')); cl.querySelectorAll('.say, .t3').forEach(b => b.remove()); speak(cl.textContent); } return; }
+    if (t.dataset.nombres) { store.set('modeAlea', t.dataset.nombres === 'alea'); [SEEDS, TRMAN, MSEED, AUTOS, FSEED, DEPSEED].forEach(o => Object.keys(o).forEach(k => delete o[k])); render(); return; }
     if (t.hasAttribute('data-sais')) { const b = $('.saisbox'); b.hidden = !b.hidden; return; }
     // départ
     if (t.dataset.dk != null && DEP) { const li = t.closest('.dq'), j = +li.dataset.j, q = DEP.d.qs[j], ok = +t.dataset.dk === q.ok; $$('.ch', li).forEach(b => b.classList.toggle('sel', b === t)); depAnswer(j, ok, ok ? `${bravo()} ${q.a !== q.choices[q.ok] ? `(${q.a})` : ''}` : '❌ Pas encore : relis le document.'); return; }
     if (t.hasAttribute('data-dv') && DEP) { const li = t.closest('.dq'), j = +li.dataset.j, q = DEP.d.qs[j], n = (+li.dataset.n || 0) + 1; li.dataset.n = n; const v = TR.verdict({ v: q.v, tol: q.tol, irr: /irréductible/i.test(q.t || '') }, $('.inp', li).value); depAnswer(j, v.ok, v.ok ? `${bravo()}` : n >= 2 ? `❌ Réponse : <b>${q.a}</b>` : '❌ Pas encore : relis le document et réessaie.'); return; }
-    if (t.hasAttribute('data-mandep')) { const c = byId[cur()]; delete DEPSEED[c.id]; const art = $('#dep'); const tmp = document.createElement('div'); tmp.innerHTML = departView(c); art.replaceWith($('#dep', tmp)); return; }
-    if (t.hasAttribute('data-newdep')) { const c = byId[cur()]; DEPSEED[c.id] = rnd9(); const art = $('#dep'); const tmp = document.createElement('div'); tmp.innerHTML = departView(c); art.replaceWith($('#dep', tmp)); return; }
+    if (t.hasAttribute('data-mandep')) { const c = byId[cur()]; delete DEPSEED[c.id]; const art = $('#dep'); const tmp = document.createElement('div'); tmp.innerHTML = depApp(c); art.replaceWith($('#dep', tmp)); return; }
+    if (t.hasAttribute('data-newdep')) { const c = byId[cur()]; DEPSEED[c.id] = rnd9(); const art = $('#dep'); const tmp = document.createElement('div'); tmp.innerHTML = depApp(c); art.replaceWith($('#dep', tmp)); return; }
     // leçon
     if (t.dataset.temps) { showTemps(t.closest('.nt'), false); return; }
     if (t.dataset.tout) { showTemps(t.closest('.nt'), true); return; }
