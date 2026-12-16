@@ -29,6 +29,7 @@ function numericCase(where, it, judge) {
   for (const t of goodsA) { nGood++; if (!judge(t)) { errGood++; rep('REFUSÉ  ', where, t, a); } }
   /* écritures fausses */
   const tol = it.tol == null ? 1e-6 : it.tol, bad = new Set(['', 'abc', 'je ne sais pas', '?', String(v + Math.max(1, Math.abs(v) * 0.2)), String(v - Math.max(1, Math.abs(v) * 0.2)), String(v * 10 + 3)]);
+  ['□', `□/${base}`, `□${base}`, `${base}+□`].forEach(w => bad.add(w));   // cases □ laissées vides : toujours refusées
   if (Math.abs(v) > tol + 1e-9) bad.add(String(-v).replace('.', ','));
   const d = R.roundDigits(tol);
   if (d != null && d <= 3) { const w = (v + 0.3 * Math.pow(10, -d)).toFixed(d + 2); if (R.decimalsOf(w) > d && Math.abs(+w - v) <= tol && Math.abs(v - Math.round(v * Math.pow(10, d)) / Math.pow(10, d)) < 1e-9) bad.add(w.replace('.', ',')); }   // plus de décimales que l’arrondi demandé (non arrondi)

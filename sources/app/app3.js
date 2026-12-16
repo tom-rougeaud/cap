@@ -555,30 +555,11 @@
   /* pour les tests automatiques : lecture seule des tirages en cours */
   window.MCVAPP = { seeds: SEEDS, dep: () => DEP && DEP.d }; window.MCVADATA = DATA; window.MCVAFNV = fnv;
   applyPrefs(); render();
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
 
-  /* ===== Barre de touches rapides pour écrire une réponse (téléphone et tablette) =====
-     Le clavier « chiffres » d’un téléphone n’a ni signe moins, ni barre de fraction, ni lettre :
-     cette barre, collée au-dessus du clavier, permet d’écrire − / × ÷ ^ ² √ ( ) x π ; la touche ABC / 123 change de clavier. */
-  (function () {
-    if (!(window.matchMedia && matchMedia('(pointer:coarse)').matches)) return;       // PC : le vrai clavier suffit
-    const bar = document.createElement('div'); bar.id = 'kbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Touches rapides pour écrire ta réponse');
-    bar.innerHTML = ['−', '/', '×', '÷', '^', '²', '√', '(', ')', 'x', 'π'].map(k => `<button type="button" class="kk" data-k="${k}" aria-label="${({ '−': 'moins', '/': 'barre de fraction', '×': 'fois', '÷': 'divisé par', '^': 'puissance', '²': 'au carré', '√': 'racine carrée', '(': 'parenthèse ouvrante', ')': 'parenthèse fermante', x: 'lettre x', 'π': 'pi' })[k]}">${k}</button>`).join('') + '<button type="button" class="kk kmode" data-mode aria-label="Changer de clavier : lettres ou chiffres">ABC</button>';
-    document.body.appendChild(bar);
-    let cur = null, switching = false, hideT = 0;
-    const isAns = el => !!(el && el.matches && el.matches('input.inp, textarea.inp, input.tbi, input.rsi') && !el.matches('[type=search],[type=range]') && !el.closest('.gtools'));
-    const place = () => { const vv = window.visualViewport; if (!vv) { bar.style.bottom = '0'; bar.style.top = 'auto'; return; } bar.style.top = Math.max(0, vv.offsetTop + vv.height - bar.offsetHeight) + 'px'; bar.style.left = vv.offsetLeft + 'px'; bar.style.width = vv.width + 'px'; };
-    const label = () => { const b = $('[data-mode]', bar); if (b && cur) b.textContent = cur.inputMode === 'text' ? '123' : 'ABC'; };
-    const show = el => { cur = el; clearTimeout(hideT); bar.hidden = false; document.body.classList.add('kb-on'); label(); place(); };
-    const hide = () => { hideT = setTimeout(() => { if (switching || isAns(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); };
-    document.addEventListener('focusin', e => { if (isAns(e.target)) show(e.target); });
-    document.addEventListener('focusout', e => { if (isAns(e.target)) hide(); });
-    if (window.visualViewport) { visualViewport.addEventListener('resize', place); visualViewport.addEventListener('scroll', place); }
-    /* pointerdown + preventDefault : la touche ne vole pas le focus, le clavier reste ouvert */
-    bar.addEventListener('pointerdown', e => {
-      const b = e.target.closest('button'); if (!b || !cur) return; e.preventDefault();
-      if (b.hasAttribute('data-mode')) { const el = cur; switching = true; el.inputMode = el.inputMode === 'text' ? 'decimal' : 'text'; el.blur(); setTimeout(() => { el.focus(); switching = false; label(); }, 40); return; }
-      const k = b.dataset.k, a = cur.selectionStart == null ? cur.value.length : cur.selectionStart, z = cur.selectionEnd == null ? a : cur.selectionEnd;
-      cur.setRangeText(k, a, z, 'end'); cur.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  })();
 })();

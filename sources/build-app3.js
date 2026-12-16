@@ -90,6 +90,7 @@ ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(n => fs.existsSync(path.join(HERE, 'sha
 ${fs.existsSync(path.join(HERE, 'app/widgets_x.js')) ? `<script>${js(rd('app/widgets_x.js'))}</script>` : ''}
 <script type="application/json" id="mcv-data">${json}</script>
 <script>${js(rd('app/app3.js'))}</script>
+<script>${js(rd('shared/mathbar.js'))}</script>
 <script>${js(rd('lib/svgfit.js'))}</script>
 <script>${js(fs.readFileSync(path.join(HERE, 'node_modules/katex/dist/katex.min.js'), 'utf8'))}</script>
 <script>${js(rd('lib/mathify.js'))}</script>

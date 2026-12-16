@@ -84,12 +84,12 @@ async def check_flash(page, label, cid):
         okf = await page.evaluate(f"document.querySelectorAll('{sel} .aq.ok').length")
         if okf != len(fq): bad(f'{label} {cid} {fk} : {okf}/{len(fq)} justes')
         else: stats['flash'] = stats.get('flash', 0) + 1
-        await page.wait_for_timeout(150)   # le rendu des formules (KaTeX) est asynchrone : on attend qu’il soit fini avant de comparer
+        await page.wait_for_timeout(600)   # le rendu des formules (KaTeX) est asynchrone : on attend qu’il soit fini avant de comparer
         t0 = await page.evaluate(f"[...document.querySelectorAll('{sel} .aq > p')].map(p => p.textContent).join('|')")
-        await page.click(f'{sel} [data-fl-new]'); await page.wait_for_timeout(150)
+        await page.click(f'{sel} [data-fl-new]'); await page.wait_for_timeout(600)   # formules KaTeX dessinées en différé : on laisse le temps
         t1 = await page.evaluate(f"[...document.querySelectorAll('{sel} .aq > p')].map(p => p.textContent).join('|')")
         if t1 == t0: bad(f'{label} {cid} {fk} : « Autres questions » ne change rien')
-        await page.click(f'{sel} [data-fl-man]'); await page.wait_for_timeout(150)
+        await page.click(f'{sel} [data-fl-man]'); await page.wait_for_timeout(600)
         t2 = await page.evaluate(f"[...document.querySelectorAll('{sel} .aq > p')].map(p => p.textContent).join('|')")
         if t2 != t0: bad(f'{label} {cid} {fk} : « Données du manuel » ne rétablit pas les questions')
 
