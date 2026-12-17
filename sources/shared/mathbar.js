@@ -103,14 +103,30 @@
 
   /* ===== 2. Style de la barre (injecté une seule fois, couleurs sobres) ===== */
   const css = `
-#mbar{position:absolute;z-index:80;pointer-events:none;background:#fff;border:1px solid #C9CFE2;border-radius:14px;box-shadow:0 6px 18px rgba(20,30,60,.16);padding:6px;max-width:calc(100vw - 16px);font-family:'Nunito Sans',system-ui,sans-serif;color:#1F2547}
+#mbar{position:absolute;z-index:80;pointer-events:none;max-width:calc(100vw - 16px);font-family:'Nunito Sans',system-ui,sans-serif;color:#1F2547;height:auto}
+#mbar .mb-tog{pointer-events:auto;min-height:44px;border:1px solid #9AA1BC;border-radius:22px;background:#fff;color:#1F2547;font:800 15px 'Nunito Sans',system-ui,sans-serif;padding:0 14px;box-shadow:0 3px 10px rgba(20,30,60,.14);cursor:pointer;white-space:nowrap}
+#mbar .mb-tog b{font-size:18px;margin-right:2px}
+#mbar .mb-tog .mb-ti{display:none}
+#mbar.mb-in .mb-tog .mb-ti{display:inline}
+#mbar .mb-tog:focus-visible,#mbar .mb-close:focus-visible{outline:3px solid #1F2547;outline-offset:2px}
+#mbar .mb-tog[hidden]{display:none}
+#mbar.mb-in .mb-tog{min-height:34px;height:34px;padding:0 10px;box-shadow:none;border-radius:17px;font-size:13px;background:#EEF1F8}   /* bouton logé dans la case */
+#mbar.mb-in .mb-tog .mb-tl{display:none}
+#mbar .mb-panel{pointer-events:auto;background:#fff;border:1px solid #C9CFE2;border-radius:14px;box-shadow:0 6px 18px rgba(20,30,60,.16);padding:4px 6px 6px}
+#mbar .mb-panel[hidden]{display:none}
+#mbar .mb-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:800;color:#4A5275;padding:0 2px 2px}
+#mbar .mb-close{min-width:44px;min-height:36px;border:0;background:transparent;color:#1F2547;font:800 18px system-ui,sans-serif;cursor:pointer;border-radius:10px}
+#mbar .mb-q{max-height:28vh;overflow:auto;font-size:15px;line-height:1.35;background:#F4F6FB;border-radius:10px;padding:6px 8px;margin:0 0 6px}
+#mbar .mb-q[hidden]{display:none}
+#mbar .mb-q *{margin:0;max-width:100%}
 #mbar[hidden]{display:none}
-#mbar.mb-mob{position:fixed;left:0;right:0;border-radius:14px 14px 0 0;max-width:none;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+#mbar.mb-mob.mb-open{max-width:none}
+#mbar.mb-mob .mb-prev{min-height:62px;white-space:normal}   /* hauteur fixe : le cadre ne grandit pas pendant la frappe */
+#mbar.mb-mob.mb-open .mb-panel{border-radius:14px 14px 0 0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
 #mbar .mb-row{display:flex;gap:5px;flex-wrap:wrap}
 #mbar .mb-b,#mbar .mb-prev{pointer-events:auto}
-#mbar.mb-compact{width:262px}   /* version compacte sur ordinateur : deux rangées, quand la place manque */
+#mbar.mb-compact .mb-panel{width:262px}   /* version compacte sur ordinateur : deux rangées, quand la place manque */
 #mbar.mb-compact .mb-prev{white-space:normal}
-#mbar.mb-mob{pointer-events:auto}
 #mbar.mb-mob .mb-row{flex-wrap:wrap}   /* téléphone : deux rangées de 6 boutons d’au moins 44 px */
 #mbar .mb-b{flex:0 0 auto;min-width:44px;min-height:44px;border:1px solid #9AA1BC;border-radius:10px;background:#F4F6FB;color:#1F2547;font:800 17px 'Nunito Sans',system-ui,sans-serif;padding:0 8px;cursor:pointer;line-height:1}
 #mbar.mb-mob .mb-b{flex:1 1 calc(16.66% - 5px);min-width:44px;padding:0;font-size:18px}
@@ -144,6 +160,8 @@
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   /* ===== 3. Construction de la barre ===== */
+  /* Par défaut, seul un petit bouton « ＋ Symboles » apparaît à côté de la case : la question reste lisible.
+     Les symboles s’ouvrent seulement si l’élève touche ce bouton (et restent ouverts pour les cases suivantes, jusqu’à ce qu’il les ferme). */
   const MOB = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);   // téléphone ou tablette
   const SQ = '<span class="mb-sq" aria-hidden="true"></span>';
   const BTN = [                                                       // [action, contenu, nom lu par les lecteurs d’écran]
@@ -157,24 +175,43 @@
   ].concat(MOB ? [['x', 'x', 'lettre x'], ['pi', 'π', 'pi'], ['mode', 'ABC', 'changer de clavier']] : [])
    .concat([['suite', '⇥', 'case suivante'], ['aide', '?', 'comment écrire ma réponse']]);
   const bar = document.createElement('div');
-  bar.id = 'mbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Boutons pour écrire ta réponse');
+  bar.id = 'mbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Symboles pour écrire ta réponse');
   if (MOB) bar.classList.add('mb-mob');
-  bar.innerHTML = `<div class="mb-prev" aria-live="polite" hidden></div><div class="mb-row">${BTN.map(b => `<button type="button" class="mb-b${b[0] === 'suite' ? ' mb-next' : ''}" data-mb="${b[0]}" aria-label="${b[2]}" title="${b[2]}"${b[0] === 'suite' ? ' hidden' : ''}>${b[1]}</button>`).join('')}</div>`;
+  bar.innerHTML = `<button type="button" class="mb-tog" data-mb="tog" aria-label="Afficher les symboles" aria-expanded="false" aria-controls="mb-panel" title="Afficher les symboles (fraction, puissance, racine…)"><b aria-hidden="true">＋</b><span class="mb-tl"> Symboles</span><span class="mb-ti" aria-hidden="true"> √</span></button>`
+    + `<div class="mb-panel" id="mb-panel" hidden><div class="mb-head"><span>Symboles</span><button type="button" class="mb-close" data-mb="tog" aria-label="Fermer les symboles">✕</button></div>`
+    + `<div class="mb-q" hidden></div><div class="mb-prev" aria-live="polite" hidden></div>`
+    + `<div class="mb-row">${BTN.map(b => `<button type="button" class="mb-b${b[0] === 'suite' ? ' mb-next' : ''}" data-mb="${b[0]}" aria-label="${b[2]}" title="${b[2]}"${b[0] === 'suite' ? ' hidden' : ''}>${b[1]}</button>`).join('')}</div></div>`;
   document.body.appendChild(bar);
+  const tog = bar.querySelector('.mb-tog'), panel = bar.querySelector('.mb-panel'), qcopy = bar.querySelector('.mb-q');
   const prev = bar.querySelector('.mb-prev'), next = bar.querySelector('[data-mb="suite"]'), modeB = bar.querySelector('[data-mb="mode"]');
+  let open = false;                                                    // symboles ouverts ? (fermés au départ)
 
-  /* ===== 4. Quelles cases reçoivent la barre ===== */
+  /* ===== 4. Quelles cases reçoivent la barre, et où la placer ===== */
   const isAns = el => !!(el && el.matches && el.matches('input.inp, textarea.inp, input.tbi, input.rsi') && !el.matches('[type=search],[type=range],[type=checkbox],[type=radio]') && !el.closest('.gtools'));
   let cur = null, hideT = 0, switching = false;
+  /* la question d’une case : sa ligne (li, ligne de tableau, paragraphe…) ; si cette ligne est réduite à « a. »,
+     on lui ajoute la consigne de l’exercice (le dernier paragraphe qui la précède dans la carte) */
+  const txt = el => (el.innerText || '').replace(/\s+/g, ' ').trim();
+  function qparts(el) {
+    const card = el.closest('article, section') || document.body;
+    let box = el.closest('li, .aq, .it3, tr, p, label');
+    if (!box || !card.contains(box) || txt(box).length < 2) {
+      box = el.parentElement;
+      while (box && box !== card && txt(box).length < 12) box = box.parentElement;
+    }
+    let lead = null;
+    if (txt(box).length < 6) {                                         // ligne réduite à « a. » : on cherche la consigne juste avant (jamais une autre question)
+      const cands = [...card.querySelectorAll('p, h3, h4, .consigne')].filter(n => !n.contains(el) && !box.contains(n) && !n.closest('li, .aq, .it3') && txt(n).length >= 12 && (n.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+      lead = cands[cands.length - 1] || null;
+    }
+    return { box, lead };
+  }
+  const qbox = el => qparts(el).box;
 
-  /* place la barre : sous la case (ordinateur) ou au-dessus du clavier (téléphone) */
-  function place() {
-    if (!cur || bar.hidden) return;
-    if (MOB) { const vv = window.visualViewport; if (!vv) { bar.style.bottom = '0'; bar.style.top = 'auto'; return; } bar.style.top = Math.max(0, vv.offsetTop + vv.height - bar.offsetHeight) + 'px'; bar.style.left = vv.offsetLeft + 'px'; bar.style.width = vv.width + 'px'; return; }
-    /* ordinateur : on essaie plusieurs places et on garde la première qui ne couvre aucun bouton ni aucune autre case */
-    bar.classList.remove('mb-compact');
+  /* cherche, près de la case, une place où l’élément (petit bouton ou barre ouverte) ne couvre aucun bouton ni aucune case */
+  function findSpot(compactOk) {
     const r = cur.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
-    const search = () => { const w = bar.offsetWidth, h = bar.offsetHeight;
+    const search = above => { const w = bar.offsetWidth, h = bar.offsetHeight;   // above = false : aucune place qui monte sur l’énoncé (au-dessus de la case)
       /* places possibles : à droite, à gauche, dessous, dessus (plusieurs décalages), triées de la plus proche à la plus lointaine */
       const spots = [];
       spots.push([r.right + 8, r.top], [r.left - w - 8, r.top]);   // à droite ou à gauche, alignée sur le haut de la case (l’énoncé, au-dessus, reste lisible)
@@ -187,14 +224,83 @@
         .map(el => el.getBoundingClientRect()).filter(b => b.width && b.height && b.bottom > -h && b.top < vh + h);
       const hits = ([x, y]) => busy.filter(b => b.left + 3 < x + w && b.right - 3 > x && b.top + 3 < y + h && b.bottom - 3 > y).length;   // 3 px de bord tolérés
       const ok = ([x, y]) => x >= 4 && x + w <= vw - 4 && y >= 4 && y + h <= vh - 4 && !(r.left < x + w && r.right > x && r.top < y + h && r.bottom > y);
-      const free = spots.find(sp => ok(sp) && !hits(sp)); if (free) return free;
-      const dock = [Math.max(8, (vw - w) / 2), vh - h - 8];          // aucune place libre : rangée en bas de l’écran, centrée
-      return ok(dock) && !hits(dock) ? dock : null; };
-    let best = search();
-    if (!best) { bar.classList.add('mb-compact'); best = search(); }   // essai en version compacte (deux rangées)
-    if (!best) { bar.classList.remove('mb-compact'); const w = bar.offsetWidth, h = bar.offsetHeight; best = [Math.max(8, (vw - w) / 2), vh - h - 8]; }
-    const [x, y] = best;
+      const own = qbox(cur), soft = [...document.querySelectorAll('li, p, h2, h3, h4, label, td, th, .it3, .aq, svg, img, .katex-display')]
+        .filter(el => !el.contains(cur) && !own.contains(el) && !bar.contains(el) && el.offsetParent !== null)
+        .map(el => el.getBoundingClientRect()).filter(b => b.width && b.height && b.bottom > -h && b.top < vh + h);
+      const softHits = ([x, y]) => soft.filter(b => b.left + 3 < x + w && b.right - 3 > x && b.top + 3 < y + h && b.bottom - 3 > y).length;   // textes et figures des autres questions
+      let best = null, bs = Infinity;
+      for (const sp of spots) { if (!ok(sp) || hits(sp) || (!above && sp[1] < r.top - 2)) continue; const sc = dist(sp) + 140 * softHits(sp); if (sc < bs) { bs = sc; best = sp; } if (best === sp && sc === dist(sp)) break; }   // places triées par distance : une place libre qui ne gêne aucun texte est la meilleure
+      return best; };
+    /* ordre des essais : large sous l’énoncé, compacte sous l’énoncé, puis (en dernier recours) au-dessus de la case */
+    let best = null;
+    for (const [compact, above] of [[false, false], [true, false]]) {   // jamais au-dessus de la case : l’énoncé doit rester visible
+      if (compact && !compactOk) continue;
+      bar.classList.toggle('mb-compact', compact); best = search(above); if (best) break;
+    }
+    if (!best) { bar.classList.remove('mb-compact'); return null; }    // aucune place près de la case : la barre se range en bas de l’écran (voir place)
+    return best;
+  }
+
+  /* place la barre */
+  function place() {
+    if (!cur || bar.hidden) return;
+    bar.style.width = ''; bar.style.bottom = 'auto';
+    if (MOB && open) {                                                 // téléphone, symboles ouverts : cadre en bas de l’écran, au-dessus du clavier
+      const vv = window.visualViewport || { offsetTop: 0, offsetLeft: 0, height: window.innerHeight, width: document.documentElement.clientWidth };
+      bar.style.position = 'fixed'; bar.style.left = vv.offsetLeft + 'px'; bar.style.width = vv.width + 'px';
+      bar.style.top = Math.max(0, vv.offsetTop + vv.height - bar.offsetHeight) + 'px';
+      return;
+    }
+    bar.style.position = 'absolute';                                   // petit bouton (ou barre ouverte sur ordinateur) : à côté de la case
+    const r = cur.getBoundingClientRect(), inside = !open && r.width >= 150 && r.height >= 34;
+    bar.classList.toggle('mb-in', inside); cur.style.paddingRight = inside ? '52px' : '';
+    if (inside) { bar.style.left = (r.right - bar.offsetWidth - 4 + window.scrollX) + 'px'; bar.style.top = (r.top + (r.height - bar.offsetHeight) / 2 + window.scrollY) + 'px'; return; }   // dans la case, à droite
+    const spot = findSpot(open);
+    if (!spot) {                                                       // rangée en bas de l’écran, centrée, sous la case
+      bar.style.position = 'fixed'; const w = bar.offsetWidth, h = bar.offsetHeight, vw = document.documentElement.clientWidth;
+      bar.style.left = Math.max(8, (vw - w) / 2) + 'px'; bar.style.top = (window.innerHeight - h - 8) + 'px';
+      const ir = cur.getBoundingClientRect(); if (ir.bottom > window.innerHeight - h - 12) window.scrollBy(0, ir.bottom - (window.innerHeight - h - 12));   // la case reste visible au-dessus
+      return;
+    }
+    const [x, y] = spot;
     bar.style.left = (x + window.scrollX) + 'px'; bar.style.top = (y + window.scrollY) + 'px';
+  }
+
+  /* hauteur des bandeaux fixes du haut (en-tête, bandeau « Page N ») : la question doit apparaître sous eux */
+  function topInset() {
+    const vw = document.documentElement.clientWidth; let y = 0;
+    for (let k = 0; k < 4; k++) {
+      let found = 0;
+      for (const x of [12, vw / 2, vw - 12]) for (const el of document.elementsFromPoint(x, y + 2)) {
+        if (bar.contains(el)) continue;
+        for (let a = el; a && a !== document.body; a = a.parentElement) { const ps = getComputedStyle(a).position; if (ps === 'fixed' || ps === 'sticky') { const r = a.getBoundingClientRect(); if (r.top <= y + 2 && r.bottom > y + 2) found = Math.max(found, r.bottom); break; } }
+      }
+      if (found <= y + 2) break; y = found;
+    }
+    return y;
+  }
+  /* téléphone, symboles ouverts : la question doit rester visible au-dessus du cadre ; sinon on la recopie dans le cadre */
+  function keepQuestion() {
+    qcopy.hidden = true; qcopy.innerHTML = '';
+    if (!MOB || !open || !cur) return;
+    const vv = () => window.visualViewport || { offsetTop: 0, height: window.innerHeight };
+    const { box, lead } = qparts(cur);
+    const top = () => Math.max(vv().offsetTop, topInset()) + 8, limit = () => vv().offsetTop + vv().height - bar.offsetHeight - 8;
+    /* fait défiler pour que « el » soit en haut ; puis remonte juste ce qu’il faut pour que la case reste au-dessus du cadre */
+    const fit = el => { window.scrollBy(0, el.getBoundingClientRect().top - top()); const ib = cur.getBoundingClientRect().bottom; if (ib > limit()) window.scrollBy(0, ib - limit()); return el.getBoundingClientRect().top >= top() - 2; };
+    place();
+    const seen = lead ? fit(lead) || fit(box) : fit(box);
+    const leadSeen = !lead || lead.getBoundingClientRect().top >= top() - 2;
+    if (seen && leadSeen) return;
+    /* la question ne tient pas au-dessus du cadre : copie dans le cadre (sans les cases ni les boutons) */
+    const copy = n => { const c = n.cloneNode(true); c.querySelectorAll('input, textarea, select, button, svg, img, .fbs, .hint1, .hint2, [aria-live]').forEach(z => z.remove()); c.querySelectorAll('[id]').forEach(z => z.removeAttribute('id')); return c; };
+    qcopy.innerHTML = '<span class="mb-l">Question :</span>';
+    if (lead && !leadSeen) qcopy.appendChild(copy(lead));
+    if (!seen || lead) qcopy.appendChild(copy(box));
+    qcopy.hidden = false;
+    place();
+    const ib = cur.getBoundingClientRect().bottom; if (ib > limit()) window.scrollBy(0, ib - limit());   // le cadre a grandi : la case reste visible
+    place();
   }
 
   /* aperçu en direct et bouton « case suivante » */
@@ -208,12 +314,23 @@
     if (m && window.katex) { try { html = `<span class="mb-l">Tu as écrit :</span>` + window.katex.renderToString(m.tex, { throwOnError: false, displayMode: false }); } catch (e) { html = ''; } }
     else if (m) html = `<span class="mb-l">Tu as écrit :</span><span class="mb-alt">${m.html}</span>`;   // sans KaTeX : aperçu dessiné en HTML
     if (hole) html += '<span class="mb-w">Il reste une case □ à remplir : touche Tab ou bouton ⇥.</span>';
+    if (MOB && !html) html = '<span class="mb-l">L’aperçu de ta réponse s’affiche ici.</span>';   // téléphone : zone toujours présente, le cadre ne change pas de hauteur
     prev.innerHTML = html; prev.hidden = !html;
     if (modeB) modeB.textContent = cur.inputMode === 'text' ? '123' : 'ABC';
     place();
+    if (MOB && open) {                                                 // la case reste toujours au-dessus du cadre
+      const vv = window.visualViewport || { offsetTop: 0, height: window.innerHeight }, lim = vv.offsetTop + vv.height - bar.offsetHeight - 8, ib = cur.getBoundingClientRect().bottom;
+      if (ib > lim) { window.scrollBy(0, ib - lim); place(); }
+    }
   }
-  function show(el) { cur = el; clearTimeout(hideT); bar.hidden = false; if (MOB) document.body.classList.add('kb-on'); refresh(); }
-  function hide() { hideT = setTimeout(() => { if (switching || isAns(document.activeElement) || bar.contains(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); }
+  /* ouvre ou ferme les symboles */
+  function setOpen(o) {
+    open = o; panel.hidden = !o; tog.hidden = o; bar.classList.toggle('mb-open', o); tog.setAttribute('aria-expanded', String(o));
+    document.body.classList.toggle('kb-on', MOB && o);
+    refresh(); keepQuestion();
+  }
+  function show(el) { cur = el; clearTimeout(hideT); bar.hidden = false; panel.hidden = !open; tog.hidden = open; bar.classList.toggle('mb-open', open); document.body.classList.toggle('kb-on', MOB && open); refresh(); keepQuestion(); }
+  function hide() { const was = cur; if (was) was.style.paddingRight = ''; hideT = setTimeout(() => { if (switching || isAns(document.activeElement) || bar.contains(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); }
 
   /* ===== 5. Insertion dans la case (avec cases □ comme dans MathNotes) ===== */
   /* sélectionne la prochaine case □ à partir de « from » (revient au début si besoin) */
@@ -235,6 +352,7 @@
   }
   function act(what) {
     const el = cur; if (!el) return;
+    if (what === 'tog') { setOpen(!open); el.focus({ preventScroll: true }); return; }
     if (what === 'aide') { openHelp(); return; }
     if (what === 'mode') { switching = true; el.inputMode = el.inputMode === 'text' ? 'decimal' : 'text'; el.blur(); setTimeout(() => { el.focus(); switching = false; refresh(); }, 40); return; }
     el.focus({ preventScroll: true });
@@ -268,6 +386,7 @@
     if (e.target !== cur || e.key !== 'Tab' || e.shiftKey || !cur.value.includes('□')) return;
     e.preventDefault(); selectHole(cur, cur.selectionEnd || 0); refresh();
   });
+  window.addEventListener('hashchange', () => { open = false; });   // chaque nouvelle page repart avec les symboles fermés
   window.addEventListener('resize', place);
   let raf = 0; const placeSoon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
   window.addEventListener('scroll', placeSoon, true);
