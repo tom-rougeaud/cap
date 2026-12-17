@@ -82,6 +82,22 @@ async def run(p, label, mobile):
     if await val() != '−5²': bad(f'{label} moins et carré : {await val()!r}')
     await inp.fill('12'); await page.keyboard.press('End'); await page.keyboard.press('Shift+Home'); await tap('par')
     if await val() != '(12)': bad(f'{label} parenthèses autour d’une sélection : {await val()!r}')
+    # téléphone : la réponse tapée (même un simple nombre) est recopiée dans le cadre, et la question aussi
+    if mobile:
+        await inp.fill(''); await page.keyboard.type('12')
+        t = await page.inner_text('#mbar .mb-prev')
+        if '12' not in t: bad(f'{label} : la réponse tapée n’apparaît pas dans le cadre ({t!r})')
+        if not await page.is_visible('#mbar .mb-q'): bad(f'{label} : la question n’est pas recopiée dans le cadre')
+    # aide : la croix ✕ est visible tout de suite (sans faire défiler) et ferme la fenêtre
+    await tap('aide'); await page.wait_for_timeout(150)
+    xb = await page.query_selector('.mb-fond .mb-x')
+    if not xb: bad(f'{label} : pas de croix dans l’aide')
+    else:
+        bb = await xb.bounding_box(); vh = 470 if mobile else 820
+        if bb['y'] < 0 or bb['y'] + bb['height'] > vh: bad(f'{label} : la croix de l’aide n’est pas visible sans défiler')
+        await xb.click(); await page.wait_for_timeout(120)
+        if await page.query_selector('.mb-fond'): bad(f'{label} : la croix ne ferme pas l’aide')
+    await inp.click(); await page.wait_for_timeout(150)
     # aide : s’ouvre, se ferme avec Échap
     await tap('aide'); await page.wait_for_timeout(120)
     if not await page.is_visible('.mb-fond'): bad(f'{label} : l’aide ne s’ouvre pas')

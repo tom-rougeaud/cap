@@ -116,12 +116,13 @@
 #mbar .mb-panel[hidden]{display:none}
 #mbar .mb-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:800;color:#4A5275;padding:0 2px 2px}
 #mbar .mb-close{min-width:44px;min-height:36px;border:0;background:transparent;color:#1F2547;font:800 18px system-ui,sans-serif;cursor:pointer;border-radius:10px}
-#mbar .mb-q{max-height:28vh;overflow:auto;font-size:15px;line-height:1.35;background:#F4F6FB;border-radius:10px;padding:6px 8px;margin:0 0 6px}
+#mbar .mb-q{max-height:22vh;overflow:auto;font-size:15px;line-height:1.35;background:#F4F6FB;border-radius:10px;padding:6px 8px;margin:0 0 6px}
 #mbar .mb-q[hidden]{display:none}
 #mbar .mb-q *{margin:0;max-width:100%}
 #mbar[hidden]{display:none}
 #mbar.mb-mob.mb-open{max-width:none}
-#mbar.mb-mob .mb-prev{min-height:62px;white-space:normal}   /* hauteur fixe : le cadre ne grandit pas pendant la frappe */
+#mbar.mb-mob .mb-prev{min-height:62px;white-space:normal;font-size:20px}   /* téléphone : réponse bien lisible */
+#mbar.mb-mob .mb-prev .mb-l{font-size:14px}   /* hauteur fixe : le cadre ne grandit pas pendant la frappe */
 #mbar.mb-mob.mb-open .mb-panel{border-radius:14px 14px 0 0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
 #mbar .mb-row{display:flex;gap:5px;flex-wrap:wrap}
 #mbar .mb-b,#mbar .mb-prev{pointer-events:auto}
@@ -137,6 +138,7 @@
 #mbar .mb-next{background:#1F2547;color:#fff;border-color:#1F2547}
 #mbar .mb-prev{font-size:15px;padding:2px 6px 6px;min-height:0;overflow-x:auto;white-space:nowrap}
 #mbar .mb-prev[hidden]{display:none}
+#mbar .mb-ans{font-size:18px;font-weight:800;color:#1F2547}
 #mbar .mb-prev .mb-l{font-size:13px;color:#4A5275;margin-right:6px}
 #mbar .mb-prev .mb-w{display:block;font-size:13px;color:#8A3B12;white-space:normal;margin-top:2px}
 .mb-sq{display:inline-block;width:.62em;height:.62em;border:1.6px solid currentColor;border-radius:2px;vertical-align:-.04em}
@@ -148,7 +150,10 @@
 .mb-fr i{display:block;width:100%;border-top:1.6px solid currentColor;margin:1px 0}
 .mb-fond{position:fixed;inset:0;background:rgba(20,30,45,.55);z-index:95;display:flex;align-items:center;justify-content:center;padding:12px}
 .mb-carte{background:#fff;color:#1F2547;border-radius:18px;max-width:660px;width:100%;max-height:92dvh;overflow:auto;padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.3);font-family:'Nunito Sans',system-ui,sans-serif}
-.mb-carte h2{margin:0 0 6px;font-size:20px}
+.mb-carte h2{margin:0;font-size:20px}
+.mb-chead{position:sticky;top:-16px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;margin:-16px -18px 8px;padding:12px 10px 8px 18px;border-bottom:1px solid #D5D9EA}   /* titre et croix toujours visibles */
+.mb-x{flex:0 0 auto;min-width:44px;min-height:44px;border:0;border-radius:12px;background:#EEF1F8;color:#1F2547;font:800 20px system-ui,sans-serif;cursor:pointer}
+.mb-x:focus-visible{outline:3px solid #1F2547;outline-offset:2px}
 .mb-t{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
 .mb-t th,.mb-t td{border-bottom:1px solid #D5D9EA;padding:6px 8px;text-align:left;vertical-align:top}
 .mb-t thead th{background:#E8ECF6}
@@ -291,12 +296,12 @@
     place();
     const seen = lead ? fit(lead) || fit(box) : fit(box);
     const leadSeen = !lead || lead.getBoundingClientRect().top >= top() - 2;
-    if (seen && leadSeen) return;
+    /* (téléphone : la question est toujours recopiée en haut du cadre, qu’elle soit visible ou non au-dessus) */
     /* la question ne tient pas au-dessus du cadre : copie dans le cadre (sans les cases ni les boutons) */
     const copy = n => { const c = n.cloneNode(true); c.querySelectorAll('input, textarea, select, button, svg, img, .fbs, .hint1, .hint2, [aria-live]').forEach(z => z.remove()); c.querySelectorAll('[id]').forEach(z => z.removeAttribute('id')); return c; };
     qcopy.innerHTML = '<span class="mb-l">Question :</span>';
-    if (lead && !leadSeen) qcopy.appendChild(copy(lead));
-    if (!seen || lead) qcopy.appendChild(copy(box));
+    if (lead) qcopy.appendChild(copy(lead));
+    qcopy.appendChild(copy(box));
     qcopy.hidden = false;
     place();
     const ib = cur.getBoundingClientRect().bottom; if (ib > limit()) window.scrollBy(0, ib - limit());   // le cadre a grandi : la case reste visible
@@ -309,12 +314,14 @@
     const v = cur.value || '', hole = v.includes('□');
     next.hidden = !hole;
     const math = /[\/^²³√π□×*]|racine|sqrt|\bpi\b|[−-]\s*\d|\dx|\(/i.test(v);
-    const m = math ? toMath(v) : null;
+    const m = (math || MOB) && v.trim() ? toMath(v) : null;
+    const lab = MOB ? 'Ta réponse :' : 'Tu as écrit :';
     let html = '';
-    if (m && window.katex) { try { html = `<span class="mb-l">Tu as écrit :</span>` + window.katex.renderToString(m.tex, { throwOnError: false, displayMode: false }); } catch (e) { html = ''; } }
-    else if (m) html = `<span class="mb-l">Tu as écrit :</span><span class="mb-alt">${m.html}</span>`;   // sans KaTeX : aperçu dessiné en HTML
+    if (m && window.katex) { try { html = `<span class="mb-l">${lab}</span>` + window.katex.renderToString(m.tex, { throwOnError: false, displayMode: false }); } catch (e) { html = ''; } }
+    else if (m) html = `<span class="mb-l">${lab}</span><span class="mb-alt">${m.html}</span>`;   // sans KaTeX : aperçu dessiné en HTML
+    /* téléphone : la réponse tapée est toujours recopiée dans le cadre, même un simple nombre ou une phrase (la case peut être cachée par le clavier) */
+    if (MOB && !html) html = `<span class="mb-l">${lab}</span><span class="mb-ans">${v.trim() ? he(v) : '<i>(pas encore écrite)</i>'}</span>`;
     if (hole) html += '<span class="mb-w">Il reste une case □ à remplir : touche Tab ou bouton ⇥.</span>';
-    if (MOB && !html) html = '<span class="mb-l">L’aperçu de ta réponse s’affiche ici.</span>';   // téléphone : zone toujours présente, le cadre ne change pas de hauteur
     prev.innerHTML = html; prev.hidden = !html;
     if (modeB) modeB.textContent = cur.inputMode === 'text' ? '123' : 'ABC';
     place();
@@ -413,11 +420,11 @@
     if (document.querySelector('.mb-fond')) return;
     const back = document.activeElement;
     const w = document.createElement('div'); w.className = 'mb-fond'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'mb-aide-t');
-    w.innerHTML = `<div class="mb-carte"><h2 id="mb-aide-t">✍️ Comment écrire ma réponse ?</h2><p>Tu peux écrire ta réponse de plusieurs façons : <b>toute écriture juste est acceptée</b>. Quand tu écris dans une case, une petite barre de boutons apparaît : <b>− · □/□ · x² · xⁿ · √ · ( ) · ×</b>. Les cases □ se remplissent l’une après l’autre (touche <b>Tab</b> ou bouton <b>⇥</b>). L’aperçu « Tu as écrit » montre comment l’appli lit ta réponse.</p><table class="mb-t"><thead><tr><th>Pour écrire…</th><th>Tape par exemple</th><th>Comment</th></tr></thead><tbody>${LIG.map(l => `<tr><th>${l[0]}</th><td><code>${l[1]}</code></td><td>${l[2]}</td></tr>`).join('')}</tbody></table><p style="font-size:13px">Quand un résultat est trop long à écrire, la question est posée en QCM : tu cliques sur la bonne réponse. Une réponse qui contient encore une case □ n’est jamais validée.</p><p><button type="button" class="mb-ok" data-mb-fermer>Fermer</button></p></div>`;
+    w.innerHTML = `<div class="mb-carte"><div class="mb-chead"><h2 id="mb-aide-t">✍️ Comment écrire ma réponse ?</h2><button type="button" class="mb-x" data-mb-fermer aria-label="Fermer">✕</button></div><p>Tu peux écrire ta réponse de plusieurs façons : <b>toute écriture juste est acceptée</b>. Quand tu écris dans une case, une petite barre de boutons apparaît : <b>− · □/□ · x² · xⁿ · √ · ( ) · ×</b>. Les cases □ se remplissent l’une après l’autre (touche <b>Tab</b> ou bouton <b>⇥</b>). L’aperçu « Tu as écrit » montre comment l’appli lit ta réponse.</p><table class="mb-t"><thead><tr><th>Pour écrire…</th><th>Tape par exemple</th><th>Comment</th></tr></thead><tbody>${LIG.map(l => `<tr><th>${l[0]}</th><td><code>${l[1]}</code></td><td>${l[2]}</td></tr>`).join('')}</tbody></table><p style="font-size:13px">Quand un résultat est trop long à écrire, la question est posée en QCM : tu cliques sur la bonne réponse. Une réponse qui contient encore une case □ n’est jamais validée.</p><p><button type="button" class="mb-ok" data-mb-fermer>Fermer</button></p></div>`;
     document.body.appendChild(w);
-    const ok = w.querySelector('[data-mb-fermer]'); ok.focus({ preventScroll: true });
+    const ok = w.querySelector('.mb-x'), ok2 = w.querySelector('.mb-ok'); ok.focus({ preventScroll: true });
     const close = () => { w.remove(); document.removeEventListener('keydown', kd, true); if (back && back.focus) back.focus({ preventScroll: true }); };
-    const kd = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Tab') { e.preventDefault(); ok.focus({ preventScroll: true }); } };
+    const kd = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === ok ? ok2 : ok).focus({ preventScroll: true }); } };
     document.addEventListener('keydown', kd, true);
     w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-mb-fermer]')) close(); });
   }
