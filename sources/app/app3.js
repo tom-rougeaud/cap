@@ -566,5 +566,6 @@
   /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
   /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
   /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
+  /* La barre d’écriture des réponses (− · □/□ · x² · xⁿ · √ · ( ) · ×) et l’aide de saisie sont dans shared/mathbar.js. */
 
 })();

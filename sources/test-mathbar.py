@@ -18,8 +18,8 @@ async def first_input(page):
     return None
 
 async def run(p, label, mobile):
-    # téléphone : 470 px de haut, la hauteur visible quand le clavier est ouvert
-    kw = {'viewport': {'width': 390, 'height': 470}, 'is_mobile': True, 'has_touch': True} if mobile else {'viewport': {'width': 1280, 'height': 820}}
+    # téléphone : 390 × 780 (le clavier de la barre remplace celui du téléphone)
+    kw = {'viewport': {'width': 390, 'height': 780}, 'is_mobile': True, 'has_touch': True} if mobile else {'viewport': {'width': 1280, 'height': 820}}
     exe = {'executable_path': os.environ['CHROME_BIN'], 'args': ['--no-sandbox']} if os.environ.get('CHROME_BIN') else {}
     b = await p.chromium.launch(**exe); ctx = await b.new_context(**kw); page = await ctx.new_page()
     page.on('console', lambda m: bad(f'{label} console : {m.text}') if m.type == 'error' else None)
@@ -64,24 +64,49 @@ async def run(p, label, mobile):
     if bool(mm) != bool(mobile): bad(f'{label} : mauvais mode (téléphone / ordinateur) : {mm!r}')
     tap = lambda k: page.dispatch_event(f'#mbar [data-mb="{k}"]', 'pointerdown')
     val = lambda: inp.input_value()
-    # fraction : □/□ → 3/□ → Tab → 3/4, avec aperçu KaTeX
-    await inp.fill(''); await tap('frac'); await page.keyboard.type('3')
-    if await val() != '3/□': bad(f'{label} fraction (étape 1) : {await val()!r}')
+    # téléphone : le clavier du téléphone laisse la place au clavier de la barre (inputmode none) ; ABC le fait revenir
+    if mobile:
+        if await page.evaluate("document.activeElement.getAttribute('inputmode')") != 'none': bad(f'{label} : le clavier du téléphone reste affiché avec les symboles')
+        await tap('mode'); await page.wait_for_timeout(120)
+        if await page.evaluate("document.activeElement.getAttribute('inputmode')") != 'text': bad(f'{label} : ABC ne rend pas le clavier du téléphone')
+        if await page.is_visible('#mbar [data-mb="d7"]'): bad(f'{label} : en mode ABC, le clavier de maths reste affiché')
+        await tap('mode'); await page.wait_for_timeout(120)
+    # chiffres et opérations au clavier de la barre (téléphone) ou au clavier de l’ordinateur
+    async def keys(seq):
+        for k in seq:
+            if k.isdigit() and not mobile: await page.keyboard.type(k)
+            else: await tap(k if not k.isdigit() else 'd' + k)
+    await inp.fill(''); await keys(['1', '2', 'plus', '3', 'moins', '4', 'fois', '2', 'div', '5'])
+    if await val() != '12+3−4×2÷5': bad(f'{label} opérations : {await val()!r}')
+    # effacer et déplacer le curseur : ⌫, ←, →, C
+    await tap('suppr')
+    if await val() != '12+3−4×2÷': bad(f'{label} ⌫ : {await val()!r}')
+    await tap('gauche'); await tap('gauche'); await keys(['7'])
+    if await val() != '12+3−4×72÷': bad(f'{label} ← puis 7 : {await val()!r}')
+    await tap('droite'); await keys(['9'])
+    if await val() != '12+3−4×729÷': bad(f'{label} → puis 9 : {await val()!r}')
+    await tap('tout')
+    if await val() != '': bad(f'{label} C : {await val()!r}')
+    # fraction simple : 3 puis □/□ → 3/(□) → 4 ; fraction complexe : (□)/(□) → (2x+1)/(x−3) avec ⇥ ou Tab
+    await keys(['3']); await tap('frac'); await keys(['4'])
+    if await val() != '3/(4)': bad(f'{label} fraction simple : {await val()!r}')
+    if not await page.query_selector('#mbar .mb-prev .katex, #mbar .mb-prev .mb-alt .mb-fq'): bad(f'{label} : pas d’aperçu de la fraction')
+    await tap('tout'); await tap('frac'); await keys(['2', 'x', 'plus', '1'])
+    if await val() != '(2x+1)/(□)': bad(f'{label} fraction (numérateur) : {await val()!r}')
     if not await page.is_visible('#mbar .mb-w'): bad(f'{label} : pas d’avertissement « case □ à remplir »')
     if mobile: await tap('suite')
     else: await page.keyboard.press('Tab')
-    await page.keyboard.type('4')
-    if await val() != '3/4': bad(f'{label} fraction : {await val()!r}')
-    if not await page.query_selector('#mbar .mb-prev .katex, #mbar .mb-prev .mb-alt .mb-fq'): bad(f'{label} : pas d’aperçu de la fraction')
-    # puissance après un nombre : 3 → 3^□ → 3^2 ; racine : √(□) → √(9) ; moins ; carré
-    await inp.fill(''); await page.keyboard.type('3'); await tap('puis'); await page.keyboard.type('2')
+    await keys(['x', 'moins', '3'])
+    if await val() != '(2x+1)/(x−3)': bad(f'{label} fraction complexe : {await val()!r}')
+    # puissance après un nombre : 3 → 3^□ → 3^2 ; racine : √(□) → √(9) ; moins et carré ; parenthèses
+    await tap('tout'); await keys(['3']); await tap('puis'); await keys(['2'])
     if await val() != '3^2': bad(f'{label} puissance : {await val()!r}')
-    await inp.fill(''); await tap('rac'); await page.keyboard.type('9')
+    await tap('tout'); await tap('rac'); await keys(['9'])
     if await val() != '√(9)': bad(f'{label} racine : {await val()!r}')
-    await inp.fill(''); await tap('moins'); await page.keyboard.type('5'); await tap('carre')
+    await tap('tout'); await tap('moins'); await keys(['5']); await tap('carre')
     if await val() != '−5²': bad(f'{label} moins et carré : {await val()!r}')
-    await inp.fill('12'); await page.keyboard.press('End'); await page.keyboard.press('Shift+Home'); await tap('par')
-    if await val() != '(12)': bad(f'{label} parenthèses autour d’une sélection : {await val()!r}')
+    await tap('tout'); await keys(['po', 'moins', '3', 'pf', 'carre'])
+    if await val() != '(−3)²': bad(f'{label} parenthèses : {await val()!r}')
     # téléphone : la réponse tapée (même un simple nombre) est recopiée dans le cadre, et la question aussi
     if mobile:
         await inp.fill(''); await page.keyboard.type('12')
@@ -93,11 +118,11 @@ async def run(p, label, mobile):
     xb = await page.query_selector('.mb-fond .mb-x')
     if not xb: bad(f'{label} : pas de croix dans l’aide')
     else:
-        bb = await xb.bounding_box(); vh = 470 if mobile else 820
+        bb = await xb.bounding_box(); vh = 780 if mobile else 820
         if bb['y'] < 0 or bb['y'] + bb['height'] > vh: bad(f'{label} : la croix de l’aide n’est pas visible sans défiler')
         await xb.click(); await page.wait_for_timeout(120)
         if await page.query_selector('.mb-fond'): bad(f'{label} : la croix ne ferme pas l’aide')
-    await inp.click(); await page.wait_for_timeout(150)
+    await inp.focus(); await page.wait_for_timeout(150)
     # aide : s’ouvre, se ferme avec Échap
     await tap('aide'); await page.wait_for_timeout(120)
     if not await page.is_visible('.mb-fond'): bad(f'{label} : l’aide ne s’ouvre pas')

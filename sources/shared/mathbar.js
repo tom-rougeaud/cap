@@ -116,25 +116,31 @@
 #mbar .mb-panel[hidden]{display:none}
 #mbar .mb-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:800;color:#4A5275;padding:0 2px 2px}
 #mbar .mb-close{min-width:44px;min-height:36px;border:0;background:transparent;color:#1F2547;font:800 18px system-ui,sans-serif;cursor:pointer;border-radius:10px}
-#mbar .mb-q{max-height:22vh;overflow:auto;font-size:15px;line-height:1.35;background:#F4F6FB;border-radius:10px;padding:6px 8px;margin:0 0 6px}
+#mbar .mb-q{max-height:18vh;overflow:auto;font-size:15px;line-height:1.35;background:#F4F6FB;border-radius:10px;padding:6px 8px;margin:0 0 6px}
 #mbar .mb-q[hidden]{display:none}
 #mbar .mb-q *{margin:0;max-width:100%}
 #mbar[hidden]{display:none}
 #mbar.mb-mob.mb-open{max-width:none}
-#mbar.mb-mob .mb-prev{min-height:62px;white-space:normal;font-size:20px}   /* téléphone : réponse bien lisible */
+#mbar.mb-mob .mb-prev{min-height:50px;white-space:normal;font-size:20px}   /* téléphone : réponse bien lisible */
 #mbar.mb-mob .mb-prev .mb-l{font-size:14px}   /* hauteur fixe : le cadre ne grandit pas pendant la frappe */
 #mbar.mb-mob.mb-open .mb-panel{border-radius:14px 14px 0 0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
-#mbar .mb-row{display:flex;gap:5px;flex-wrap:wrap}
+#mbar .mb-row{display:grid;grid-template-columns:repeat(10,44px);gap:5px}   /* ordinateur : 2 rangées de 10 touches */
 #mbar .mb-b,#mbar .mb-prev{pointer-events:auto}
-#mbar.mb-compact .mb-panel{width:262px}   /* version compacte sur ordinateur : deux rangées, quand la place manque */
+#mbar.mb-compact .mb-row{grid-template-columns:repeat(5,44px)}   /* ordinateur, place réduite : 4 rangées de 5 */   /* version compacte sur ordinateur : deux rangées, quand la place manque */
 #mbar.mb-compact .mb-prev{white-space:normal}
-#mbar.mb-mob .mb-row{flex-wrap:wrap}   /* téléphone : deux rangées de 6 boutons d’au moins 44 px */
+#mbar.mb-mob .mb-row{grid-template-columns:repeat(7,1fr)}   /* téléphone : clavier de 7 colonnes × 5 rangées */
+#mbar .mb-s2{grid-column:span 2}
+#mbar .mb-s3{grid-column:span 3}
+#mbar .mb-dig{background:#fff;font-size:19px}
+#mbar .mb-ed{background:#E6EAF4}
+#mbar .mb-b:disabled{opacity:.4;cursor:default}
 #mbar .mb-b{flex:0 0 auto;min-width:44px;min-height:44px;border:1px solid #9AA1BC;border-radius:10px;background:#F4F6FB;color:#1F2547;font:800 17px 'Nunito Sans',system-ui,sans-serif;padding:0 8px;cursor:pointer;line-height:1}
-#mbar.mb-mob .mb-b{flex:1 1 calc(16.66% - 5px);min-width:44px;padding:0;font-size:18px}
+#mbar.mb-mob .mb-b{min-width:0;min-height:44px;padding:0;font-size:19px}
+#mbar.mb-abc .mb-b:not([data-mb="mode"]):not([data-mb="aide"]){display:none}   /* clavier du téléphone affiché (ABC) : la barre se réduit à « 123 » et « ? » */
+#mbar.mb-abc [data-mb="mode"]{grid-column:span 6}
 #mbar .mb-b:hover{background:#E6EAF4}
 #mbar .mb-b:active{background:#D5D9EA}
 #mbar .mb-b:focus-visible{outline:3px solid #1F2547;outline-offset:1px}
-#mbar .mb-b[hidden]{display:none}
 #mbar .mb-next{background:#1F2547;color:#fff;border-color:#1F2547}
 #mbar .mb-prev{font-size:15px;padding:2px 6px 6px;min-height:0;overflow-x:auto;white-space:nowrap}
 #mbar .mb-prev[hidden]{display:none}
@@ -169,23 +175,28 @@
      Les symboles s’ouvrent seulement si l’élève touche ce bouton (et restent ouverts pour les cases suivantes, jusqu’à ce qu’il les ferme). */
   const MOB = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);   // téléphone ou tablette
   const SQ = '<span class="mb-sq" aria-hidden="true"></span>';
-  const BTN = [                                                       // [action, contenu, nom lu par les lecteurs d’écran]
-    ['moins', '−', 'moins'],
-    ['frac', `<span class="mb-fr" aria-hidden="true">${SQ}<i></i>${SQ}</span>`, 'fraction'],
-    ['carre', 'x²', 'au carré'],
-    ['puis', 'x<sup>n</sup>', 'puissance'],
-    ['rac', '√', 'racine carrée'],
-    ['par', '( )', 'parenthèses'],
-    ['fois', '×', 'fois']
-  ].concat(MOB ? [['x', 'x', 'lettre x'], ['pi', 'π', 'pi'], ['mode', 'ABC', 'changer de clavier']] : [])
-   .concat([['suite', '⇥', 'case suivante'], ['aide', '?', 'comment écrire ma réponse']]);
+  /* touches : [action, contenu, nom lu par les lecteurs d’écran, classe]
+     téléphone : un vrai clavier de maths (chiffres compris) qui remplace celui du téléphone ; ordinateur : les mêmes touches sans les chiffres */
+  const K = {
+    plus: ['+', 'plus'], moins: ['−', 'moins'], fois: ['×', 'fois'], div: ['÷', 'divisé par'],
+    frac: [`<span class="mb-fr" aria-hidden="true">${SQ}<i></i>${SQ}</span>`, 'fraction'], carre: ['x²', 'au carré'], puis: ['x<sup>n</sup>', 'puissance'], rac: ['√', 'racine carrée'],
+    po: ['(', 'parenthèse ouvrante'], pf: [')', 'parenthèse fermante'], x: ['<i>x</i>', 'lettre x'], pi: ['π', 'pi'], egal: ['=', 'égal'], pct: ['%', 'pour cent'], virg: [',', 'virgule'],
+    gauche: ['←', 'déplacer le curseur à gauche'], droite: ['→', 'déplacer le curseur à droite'], suppr: ['⌫', 'effacer le caractère avant le curseur'], tout: ['C', 'tout effacer'],
+    suite: ['⇥', 'case □ suivante'], aide: ['?', 'comment écrire ma réponse'], mode: ['ABC', 'clavier du téléphone (lettres, unités, phrases)']
+  };
+  for (let d = 0; d <= 9; d++) K['d' + d] = [String(d), String(d)];
+  const LAYOUT = MOB
+    ? ['d7 d8 d9 div frac po pf', 'd4 d5 d6 fois carre puis suppr', 'd1 d2 d3 moins rac pi gauche', 'd0 virg pct plus x egal droite', 'mode:2 tout aide suite:3']
+    : ['plus moins fois div frac carre puis rac po pf', 'x pi egal pct gauche droite suppr tout suite aide'];
+  const KEYS = LAYOUT.join(' ').split(' ').map(t => { const [k, n] = t.split(':'); return [k, +(n || 1)]; });
+  const BTN = KEYS.map(([k, n]) => [k, K[k][0], K[k][1], (n > 1 ? ' mb-s' + n : '') + (/^d\d$|virg/.test(k) ? ' mb-dig' : '') + (/gauche|droite|suppr|tout/.test(k) ? ' mb-ed' : '')]);
   const bar = document.createElement('div');
   bar.id = 'mbar'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Symboles pour écrire ta réponse');
   if (MOB) bar.classList.add('mb-mob');
   bar.innerHTML = `<button type="button" class="mb-tog" data-mb="tog" aria-label="Afficher les symboles" aria-expanded="false" aria-controls="mb-panel" title="Afficher les symboles (fraction, puissance, racine…)"><b aria-hidden="true">＋</b><span class="mb-tl"> Symboles</span><span class="mb-ti" aria-hidden="true"> √</span></button>`
     + `<div class="mb-panel" id="mb-panel" hidden><div class="mb-head"><span>Symboles</span><button type="button" class="mb-close" data-mb="tog" aria-label="Fermer les symboles">✕</button></div>`
     + `<div class="mb-q" hidden></div><div class="mb-prev" aria-live="polite" hidden></div>`
-    + `<div class="mb-row">${BTN.map(b => `<button type="button" class="mb-b${b[0] === 'suite' ? ' mb-next' : ''}" data-mb="${b[0]}" aria-label="${b[2]}" title="${b[2]}"${b[0] === 'suite' ? ' hidden' : ''}>${b[1]}</button>`).join('')}</div></div>`;
+    + `<div class="mb-row">${BTN.map(b => `<button type="button" class="mb-b${b[3]}${b[0] === 'suite' ? ' mb-next' : ''}" data-mb="${b[0]}" aria-label="${b[2]}" title="${b[2]}">${b[1]}</button>`).join('')}</div></div>`;
   document.body.appendChild(bar);
   const tog = bar.querySelector('.mb-tog'), panel = bar.querySelector('.mb-panel'), qcopy = bar.querySelector('.mb-q');
   const prev = bar.querySelector('.mb-prev'), next = bar.querySelector('[data-mb="suite"]'), modeB = bar.querySelector('[data-mb="mode"]');
@@ -312,7 +323,7 @@
   function refresh() {
     if (!cur) return;
     const v = cur.value || '', hole = v.includes('□');
-    next.hidden = !hole;
+    next.disabled = !hole; next.setAttribute('aria-disabled', String(!hole));
     const math = /[\/^²³√π□×*]|racine|sqrt|\bpi\b|[−-]\s*\d|\dx|\(/i.test(v);
     const m = (math || MOB) && v.trim() ? toMath(v) : null;
     const lab = MOB ? 'Ta réponse :' : 'Tu as écrit :';
@@ -323,7 +334,7 @@
     if (MOB && !html) html = `<span class="mb-l">${lab}</span><span class="mb-ans">${v.trim() ? he(v) : '<i>(pas encore écrite)</i>'}</span>`;
     if (hole) html += '<span class="mb-w">Il reste une case □ à remplir : touche Tab ou bouton ⇥.</span>';
     prev.innerHTML = html; prev.hidden = !html;
-    if (modeB) modeB.textContent = cur.inputMode === 'text' ? '123' : 'ABC';
+    if (modeB) { modeB.textContent = abc ? '123 · revenir au clavier de maths' : 'ABC'; bar.classList.toggle('mb-abc', abc); }
     place();
     if (MOB && open) {                                                 // la case reste toujours au-dessus du cadre
       const vv = window.visualViewport || { offsetTop: 0, height: window.innerHeight }, lim = vv.offsetTop + vv.height - bar.offsetHeight - 8, ib = cur.getBoundingClientRect().bottom;
@@ -331,13 +342,25 @@
     }
   }
   /* ouvre ou ferme les symboles */
+  let abc = false;                                                     // téléphone : clavier du téléphone demandé avec la touche ABC
+  /* mode de clavier de la case : « none » = seul le clavier de la barre s’affiche (téléphone, symboles ouverts) */
+  function keyMode(el) {
+    if (!MOB || !el) return;
+    if (!el.dataset.mbIm) el.dataset.mbIm = el.getAttribute('inputmode') || '';
+    const want = open && !abc ? 'none' : (abc ? 'text' : el.dataset.mbIm);
+    if ((el.getAttribute('inputmode') || '') === want) return;
+    if (want) el.setAttribute('inputmode', want); else el.removeAttribute('inputmode');
+    if (document.activeElement === el) { switching = true; el.blur(); setTimeout(() => { el.focus({ preventScroll: true }); switching = false; place(); }, 30); }   // le téléphone change de clavier
+  }
+  function restoreMode(el) { if (el && el.dataset.mbIm != null) { if (el.dataset.mbIm) el.setAttribute('inputmode', el.dataset.mbIm); else el.removeAttribute('inputmode'); delete el.dataset.mbIm; } }
   function setOpen(o) {
-    open = o; panel.hidden = !o; tog.hidden = o; bar.classList.toggle('mb-open', o); tog.setAttribute('aria-expanded', String(o));
+    open = o; if (!o) abc = false; panel.hidden = !o; tog.hidden = o; bar.classList.toggle('mb-open', o); tog.setAttribute('aria-expanded', String(o));
+    keyMode(cur);
     document.body.classList.toggle('kb-on', MOB && o);
     refresh(); keepQuestion();
   }
-  function show(el) { cur = el; clearTimeout(hideT); bar.hidden = false; panel.hidden = !open; tog.hidden = open; bar.classList.toggle('mb-open', open); document.body.classList.toggle('kb-on', MOB && open); refresh(); keepQuestion(); }
-  function hide() { const was = cur; if (was) was.style.paddingRight = ''; hideT = setTimeout(() => { if (switching || isAns(document.activeElement) || bar.contains(document.activeElement)) return; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); }
+  function show(el) { if (cur && cur !== el) restoreMode(cur); cur = el; clearTimeout(hideT); keyMode(el); bar.hidden = false; panel.hidden = !open; tog.hidden = open; bar.classList.toggle('mb-open', open); document.body.classList.toggle('kb-on', MOB && open); refresh(); keepQuestion(); }
+  function hide() { const was = cur; if (was) was.style.paddingRight = ''; hideT = setTimeout(() => { if (switching || isAns(document.activeElement) || bar.contains(document.activeElement)) return; restoreMode(was); abc = false; bar.hidden = true; document.body.classList.remove('kb-on'); cur = null; }, 160); }
 
   /* ===== 5. Insertion dans la case (avec cases □ comme dans MathNotes) ===== */
   /* sélectionne la prochaine case □ à partir de « from » (revient au début si besoin) */
@@ -361,22 +384,31 @@
     const el = cur; if (!el) return;
     if (what === 'tog') { setOpen(!open); el.focus({ preventScroll: true }); return; }
     if (what === 'aide') { openHelp(); return; }
-    if (what === 'mode') { switching = true; el.inputMode = el.inputMode === 'text' ? 'decimal' : 'text'; el.blur(); setTimeout(() => { el.focus(); switching = false; refresh(); }, 40); return; }
+    if (what === 'mode') { abc = !abc; keyMode(el); refresh(); return; }   // ABC : clavier du téléphone ; 123 : retour au clavier de la barre
     el.focus({ preventScroll: true });
     const v = el.value, a = el.selectionStart == null ? v.length : el.selectionStart, z = el.selectionEnd == null ? a : el.selectionEnd, sel = v.slice(a, z);
     const hasSel = z > a && sel !== '□';
     if (what === 'suite') { selectHole(el, z); refresh(); return; }
-    if (what === 'moins') return put(el, '−', a, z);
-    if (what === 'fois') return put(el, '×', a, z);
+    if (/^d\d$/.test(what)) return put(el, what[1], a, z);
+    const SIMPLE = { plus: '+', moins: '−', fois: '×', div: '÷', egal: ' = ', pct: ' %', virg: ',', po: '(', pf: ')' };
+    if (SIMPLE[what]) return put(el, SIMPLE[what], a, z);
+    if (what === 'gauche' || what === 'droite') {                      // déplacer le curseur (une case □ est sautée d’un coup)
+      let k = a === z ? (what === 'gauche' ? a - 1 : a + 1) : (what === 'gauche' ? a : z);
+      k = Math.max(0, Math.min(v.length, k)); el.setSelectionRange(k, k); refresh(); return;
+    }
+    if (what === 'suppr') {                                            // effacer la sélection, ou le caractère avant le curseur
+      if (z > a) { el.setRangeText('', a, z, 'end'); } else if (a > 0) { el.setRangeText('', a - 1, a, 'end'); }
+      el.dispatchEvent(new Event('input', { bubbles: true })); return;
+    }
+    if (what === 'tout') { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return; }
     if (what === 'x') return put(el, 'x', a, z);
     if (what === 'pi') return put(el, 'π', a, z);
     if (what === 'carre') return put(el, '²', a, z);
-    if (what === 'par') return put(el, hasSel ? `(${sel})` : '(□)', a, z);
     if (what === 'rac') return put(el, hasSel ? `√(${sel})` : '√(□)', a, z);
-    if (what === 'frac') {
-      if (hasSel) return put(el, `(${sel})/□`, a, z);
+    if (what === 'frac') {                                             // fraction : numérateur = sélection, nombre juste avant, ou case ; dénominateur entre parenthèses (on peut y écrire une somme)
+      if (hasSel) return put(el, `(${sel})/(□)`, a, z);
       const n = a === z ? atomBefore(v, a) : 0;
-      return n ? put(el, '/□', a, z) : put(el, '□/□', a, z);
+      return n ? put(el, '/(□)', a, z) : put(el, '(□)/(□)', a, z);
     }
     if (what === 'puis') {
       if (hasSel) return put(el, `(${sel})^□`, a, z);
@@ -407,7 +439,7 @@
   const LIG = [
     ['Un nombre décimal', '2,5 ou 2.5', 'La virgule et le point sont acceptés.'],
     ['Un nombre négatif', '−12 ou -12', 'Bouton − de la barre, ou touche « - » du clavier.'],
-    ['Une fraction', '3/4', `Bouton ${'□/□'} : deux cases à remplir. Ou tape le numérateur, la barre /, puis le dénominateur.`],
+    ['Une fraction', '3/4 ou (2x+1)/(x−3)', 'Bouton □/□ : deux cases à remplir, le dénominateur peut être une somme. Ou tape la barre /.'],
     ['Un carré, une puissance', '5² ou 2^3', 'Bouton x² ou xⁿ. Au clavier : le signe ^ (touche ^ puis espace).'],
     ['Une racine carrée', '√(2) ou racine(2)', 'Bouton √ : une case s’ouvre entre parenthèses.'],
     ['Une multiplication', '3×4 ou 3*4 ou 3x4', 'Bouton ×, l’étoile * ou la lettre x.'],
@@ -420,7 +452,7 @@
     if (document.querySelector('.mb-fond')) return;
     const back = document.activeElement;
     const w = document.createElement('div'); w.className = 'mb-fond'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'mb-aide-t');
-    w.innerHTML = `<div class="mb-carte"><div class="mb-chead"><h2 id="mb-aide-t">✍️ Comment écrire ma réponse ?</h2><button type="button" class="mb-x" data-mb-fermer aria-label="Fermer">✕</button></div><p>Tu peux écrire ta réponse de plusieurs façons : <b>toute écriture juste est acceptée</b>. Quand tu écris dans une case, une petite barre de boutons apparaît : <b>− · □/□ · x² · xⁿ · √ · ( ) · ×</b>. Les cases □ se remplissent l’une après l’autre (touche <b>Tab</b> ou bouton <b>⇥</b>). L’aperçu « Tu as écrit » montre comment l’appli lit ta réponse.</p><table class="mb-t"><thead><tr><th>Pour écrire…</th><th>Tape par exemple</th><th>Comment</th></tr></thead><tbody>${LIG.map(l => `<tr><th>${l[0]}</th><td><code>${l[1]}</code></td><td>${l[2]}</td></tr>`).join('')}</tbody></table><p style="font-size:13px">Quand un résultat est trop long à écrire, la question est posée en QCM : tu cliques sur la bonne réponse. Une réponse qui contient encore une case □ n’est jamais validée.</p><p><button type="button" class="mb-ok" data-mb-fermer>Fermer</button></p></div>`;
+    w.innerHTML = `<div class="mb-carte"><div class="mb-chead"><h2 id="mb-aide-t">✍️ Comment écrire ma réponse ?</h2><button type="button" class="mb-x" data-mb-fermer aria-label="Fermer">✕</button></div><p>Tu peux écrire ta réponse de plusieurs façons : <b>toute écriture juste est acceptée</b>. Quand tu écris dans une case, touche le petit bouton <b>＋ Symboles</b> : un clavier de maths s’ouvre (chiffres sur téléphone, <b>+ − × ÷</b>, fraction, carré, puissance, racine, parenthèses, <i>x</i>, π, =, %). <b>← →</b> déplacent le curseur, <b>⌫</b> efface un caractère, <b>C</b> efface tout, <b>ABC</b> fait revenir le clavier du téléphone. Les cases □ se remplissent l’une après l’autre (touche <b>Tab</b> ou bouton <b>⇥</b>). L’aperçu « Ta réponse » montre comment l’appli lit ce que tu as écrit.</p><table class="mb-t"><thead><tr><th>Pour écrire…</th><th>Tape par exemple</th><th>Comment</th></tr></thead><tbody>${LIG.map(l => `<tr><th>${l[0]}</th><td><code>${l[1]}</code></td><td>${l[2]}</td></tr>`).join('')}</tbody></table><p style="font-size:13px">Quand un résultat est trop long à écrire, la question est posée en QCM : tu cliques sur la bonne réponse. Une réponse qui contient encore une case □ n’est jamais validée.</p><p><button type="button" class="mb-ok" data-mb-fermer>Fermer</button></p></div>`;
     document.body.appendChild(w);
     const ok = w.querySelector('.mb-x'), ok2 = w.querySelector('.mb-ok'); ok.focus({ preventScroll: true });
     const close = () => { w.remove(); document.removeEventListener('keydown', kd, true); if (back && back.focus) back.focus({ preventScroll: true }); };
